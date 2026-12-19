@@ -64,6 +64,7 @@ jobs:
         with:
           name: sidememo-chrome-mv3-build
           path: .output/chrome-mv3
+          if-no-files-found: error
           retention-days: 14
 
       - name: Upload Chrome extension ZIP artifact
@@ -71,4 +72,6 @@ jobs:
         with:
           name: sidememo-chrome-mv3-zip
           path: .output/*.zip
+          include-hidden-files: true
+          if-no-files-found: error
           retention-days: 14
