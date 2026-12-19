@@ -30,6 +30,13 @@ export function createChromeLocalStorageClient(): StorageClient {
       await browser.storage.local.set({ [key]: value });
     },
 
+    async setMany(entries: Record<string, unknown>): Promise<void> {
+      if (Object.keys(entries).length === 0) {
+        return;
+      }
+      await browser.storage.local.set(entries);
+    },
+
     async remove(keys: string | string[]): Promise<void> {
       const keyList = Array.isArray(keys) ? keys : [keys];
       if (keyList.length === 0) {
