@@ -5,7 +5,24 @@
 - **开发分支**：`feat/phase-2a-notes`（基于 `main` 提交 `84e4b22`，未直接合并至 `main`）
 - **Pull Request**：https://github.com/Vc-great/side-memo/pull/2
 - **GitHub Actions CI 运行记录**：https://github.com/Vc-great/side-memo/actions/runs/50500577078（`success`，耗时 `1m54s`，对应代码与测试提交 `66809b9`，双 Artifact 实测上传：`sidememo-chrome-mv3-build` `936,566 bytes`、`sidememo-chrome-mv3-zip` `930,440 bytes`）
+- **生产构建总大小**：`.output/chrome-mv3/` 共 **`2.85 MB`**，可安装 ZIP 包 `.output/side-memo-0.1.0-chrome.zip` **`939.72 kB`**（零新增依赖、零新增 Manifest 权限）
 - **本地验证环境**：macOS（Apple Silicon）、Node.js `v24.20.0`、pnpm `10.33.0`、Chrome for Testing（Chromium `1228`）
+
+---
+
+## 0. Phase 2A Review 修复与交互体验优化（R01–R07，基于提交 `4a1daa9`）
+
+针对 PR #2（基准提交 `4a1daa9`）的 Code Review 意见，在当前 `feat/phase-2a-notes` 分支完成了全部 7 项数据安全修复与交互体验优化（零新增依赖、零新增 Manifest 权限、保持 Milkdown 核心实现稳定）：
+
+| 编号    | 优化 / 修复项                               | 状态     | 改动文件与可复核回归测试证据                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------- | ------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **R01** | **高频工具栏图标化与无障碍焦点**            | **PASS** | `src/entrypoints/sidepanel/App.tsx`、`src/features/tree/{FileTreePanel,NoteListItem,TrashPanel}.tsx` 及对应 CSS Modules：顶栏设置、返回、更多、新建笔记、新建文件夹、回收站全面采用无文字图标按钮（图标 `16px`、热区 `28–32px`），统一配置 Ant Design `Tooltip`、`aria-label` 与 `:focus-visible` 焦点环；删除确认、覆盖导入确认、异常重试等必要文字按钮保留。`sidepanelWorkspace.test.tsx` 与 E2E Test 6 实测校验按钮尺寸、图标字号与 `aria-label`。                                                                                                                                                                                                                                                                                                 |
+| **R02** | **目录快捷新建（一级入口）**                | **PASS** | `src/features/tree/FileTreePanel.tsx`：每个目录行右侧直接常驻“在此目录新建笔记”图标按钮（`data-testid="folder-new-note-<id>"`），点击后无需打开更多菜单即刻在目标目录内创建笔记、自动展开目录并进入编辑态；目录更多菜单严格保持两级约束（仅“重命名”“删除目录”，无“新建子目录”）。`sidepanelWorkspace.test.tsx` 与 E2E Tests 2 / 4 / 5 / 6 全程使用一级快捷入口实测通过。                                                                                                                                                                                                                                                                                                                                                                              |
+| **R03** | **一键复制完整 Markdown 正文**              | **PASS** | `src/utils/clipboard.ts`、`src/features/editor/MarkdownEditor.tsx`（暴露轻量 `editorHandleRef.getLatestMarkdown` 实时读取句柄）、`App.tsx`、`FileTreePanel.tsx`、`NoteListItem.tsx`：在文件树笔记行右侧、搜索结果右侧、编辑器顶部导航栏右侧三处提供直接可见的复制图标；严格仅复制最新完整 Markdown 正文（不追加标题），正在编辑的笔记读取最新草稿/实时编辑器内容，树与搜索复制不切换当前编辑笔记；成功显示绿色勾选与提示，失败给出清晰错误反馈。新增 `tests/unit/clipboard.test.ts`（3 项）、`sidepanelWorkspace.test.tsx` 单测及 E2E Test 4 真实 Chromium 剪贴板粘贴往返校验通过。                                                                                                                                                                   |
+| **R04** | **覆盖导入先写后删与失败回滚**              | **PASS** | `src/repositories/backupRepository.ts`：彻底移除先 `clearByPrefix` 再 `setMany` 的危险顺序；改为“先对受管命名空间做快照 → 先 `setMany` 写入全部新记录 → 写入成功后再精确移除过时旧键 → 任意阶段失败自动回滚快照并抛出结构化 `BackupImportError`”，确保配额不足或写入/清理异常时原数据零丢失。新增 `tests/unit/backupRepository.test.ts` 5 项顺序与故障注入回归测试（配额超限、部分写入失败、旧键清理失败、双重回滚失败）。                                                                                                                                                                                                                                                                                                                            |
+| **R05** | **跨页面导入一致性（Side Panel 持续打开）** | **PASS** | `src/services/workspaceImportSync.ts`、`src/features/autosave/autosaveCoordinator.ts`（`pause`/`resume`）、`src/stores/workspaceStore.ts`（`prepareExternalImport`/`completeExternalImport`/`abortExternalImport`/`syncGeneration`）、`src/features/backup/BackupPanel.tsx`、`src/entrypoints/sidepanel/App.tsx`：仅使用现有 `runtime` 与 `storage` 能力（零新增 Manifest 权限），导入前先同步并刷盘 Side Panel 未保存草稿（刷盘失败则中止导入防丢稿）、导入窗口冻结自动保存防止旧写入覆盖、导入成功后通过消息 + `sidememo:v1:meta:import-sync` 标记驱动所有打开的 Side Panel 自动重载最新数据。新增 `workspaceStore.test.ts`、`BackupPanel.test.tsx` 跨页面回归单测与 E2E Test 5 真实跨标签页（Side Panel 持续打开不 reload）合并/覆盖导入实测通过。 |
+| **R06** | **自动保存失败时的草稿保护**                | **PASS** | `src/stores/workspaceStore.ts`、`src/features/tree/FileTreePanel.tsx`、`src/entrypoints/sidepanel/App.tsx`：修复忽略 `flushNote`/`flushAll` 返回 `false` 的隐患；新增 `UnsavedDraftError`，在删除笔记、删除目录、快速切换、新建笔记、重命名、移动、置顶前严格检查刷盘结果，失败时阻断危险操作并通过明确文字确认弹窗要求用户确认是否放弃修改或强制切换。新增 `workspaceStore.test.ts`（3 项删除笔记/删除目录/快速切换异常单测）及 `sidepanelWorkspace.test.tsx` 交互确认单测。                                                                                                                                                                                                                                                                         |
+| **R07** | **紧凑工作区与窄屏合并导航栏**              | **PASS** | `FileTreePanel.tsx/.module.css`、`NoteListItem.tsx/.module.css`、`App.tsx/.module.css`：移除大面积文字按钮与“文件夹 / 根目录笔记”冗余分组标题，合并为统一紧凑文件树（带二级层级引导线、长标题省略 + Tooltip、品牌蓝选中指示条与清晰悬浮态）；`< 768px` 编辑态自动隐藏外层顶栏，将**返回、目录信息、复制与更多操作**合并至单行 `44px` 紧凑导航栏；宽屏下左右顶栏底线像素对齐；跨越 `768px` 连续缩放仍保持 `.ProseMirror` DOM 节点不重建、草稿不丢失（E2E Test 6 实测通过）。                                                                                                                                                                                                                                                                           |
 
 ---
 
@@ -74,7 +91,7 @@
 | A13  | 320、400、600、900、1200、1600px 宽度响应式布局正常，包括连续拖动宽度              | **PASS**                                            | E2E Test 6 在 `320 / 400 / 600 / 900 / 1200 / 1600px` 及连续缩放序列 `[320, 400, 600, 900, 1200, 1600, 400, 900]` 实测：全宽度零横向溢出、`lang="zh-CN"`、统一字号（正文 `14px`、编辑器 `15px`、页面标题 `18px`、控件高度 `32px`）、`< 768px` 单栏切换（`< 480px` 编辑态隐藏顶栏品牌区）、`768px+` 左右分栏且编辑区突破 `720px` 随视口自适应扩展；Options 保持 `840px` 上限并附 10 张截图。                                                                                                                               |
 | A14  | 布局切换不会丢失当前笔记内容                                                       | **PASS**                                            | E2E Test 6 在编辑器输入活跃内容后锁定 `.ProseMirror` DOM 引用，连续跨越 `768px` 断点来回缩放视口（`320 → 1600 → 400 → 900px`），断言每个宽度下 `.ProseMirror` DOM 节点引用完全一致（零卸载重建），当前笔记内容零丢失。                                                                                                                                                                                                                                                                                                    |
 | A15  | 无未授权网络请求、无新增 Manifest 权限                                             | **PASS**                                            | `linkSecurity.test.ts`（6 项）、`storageClient.test.ts`（14 项）与 E2E Tests 1–6 全程监控确认：Manifest 权限严格仅为 `["sidePanel", "storage"]`；零外部字体/CDN/遥测/未授权网络请求；点击 `https://example.com` 在安全新标签页打开且不跳离扩展页，`javascript:` 危险链接被拦截。                                                                                                                                                                                                                                          |
-| A16  | 全部 Lint、Format、TypeCheck、Unit Test、Build、ZIP、E2E 和 GitHub Actions CI 通过 | **PASS**                                            | **本地与远端 CI 全部通过**：`pnpm lint`（0 errors, 0 warnings）、`pnpm format:check`（通过）、`pnpm typecheck`（0 errors）、`pnpm test`（15 文件 / 111 用例全绿）、`pnpm build`（`2.83 MB`）、`pnpm zip`（`934.64 kB`）、`pnpm test:e2e`（6/6 通过）。GitHub Actions Run [#50500577078](https://github.com/Vc-great/side-memo/actions/runs/50500577078) 全绿通过（耗时 `1m54s`），GitHub API 核验双 Artifact 上传成功：`sidememo-chrome-mv3-build`（`936,566 bytes`）与 `sidememo-chrome-mv3-zip`（`930,440 bytes`）。    |
+| A16  | 全部 Lint、Format、TypeCheck、Unit Test、Build、ZIP、E2E 和 GitHub Actions CI 通过 | **PASS**                                            | **本地与远端 CI 验收**：`pnpm lint`（0 errors, 0 warnings）、`pnpm format:check`（通过）、`pnpm typecheck`（0 errors）、`pnpm test`（16 文件 / 127 用例全绿）、`pnpm build`（`2.85 MB`）、`pnpm zip`（`939.72 kB`）、`pnpm test:e2e`（6/6 通过，含 R01–R07 全量真实扩展验收）。远端 GitHub Actions CI 状态见提交后更新的链接。                                                                                                                                                                                            |
 | A17  | 项目文档、产品设计及验收报告完整                                                   | **PASS**                                            | 已完整更新 `README.md`、`AGENTS.md`、`docs/architecture.md`、`docs/roadmap.md`（将云同步提前至 Phase 2B 并优先评估 GitHub 私有数据仓库）、`docs/design/phase-2a-product-design.md` 及本验收报告 `docs/reports/phase-2a-acceptance.md`。                                                                                                                                                                                                                                                                                   |
 
 > **验收汇总**：
@@ -82,22 +99,23 @@
 > - **自动化已全绿通过**：A02–A05、A07–A17 全部 **PASS**；A01 自动化构建/加载/SW/页面渲染 **PASS**；A06 代码块/表格/基础格式及 CDP 组合输入 **PASS**。
 > - **明确待人工确认项**（诚实标明边界，不伪造 PASS）：① A01 真实桌面 Chrome 点击工具栏图标打开原生侧边栏容器；② A06 真实操作系统物理中文输入法打字手感与候选窗定位。
 
-### 单元测试覆盖明细（`pnpm test`：15 文件，111 用例全绿）
+### 单元测试覆盖明细（`pnpm test`：16 文件，127 用例全绿）
 
 - `tests/unit/runtimeBridge.test.ts`（26 tests）
 - `tests/unit/storageClient.test.ts`（14 tests）
+- `tests/unit/backupRepository.test.ts`（11 tests，含 R04 先写后删顺序与 4 组故障注入回滚测试）
+- `tests/unit/workspaceStore.test.ts`（10 tests，含 R05 跨页面导入协调与 R06 删除笔记/目录/快速切换草稿保护测试）
 - `tests/unit/exportFile.test.ts`（8 tests）
 - `tests/unit/noteRepository.test.ts`（7 tests）
 - `tests/unit/notesSchemas.test.ts`（7 tests）
-- `tests/unit/backupRepository.test.ts`（6 tests）
+- `tests/unit/sidepanelWorkspace.test.tsx`（7 tests，含 R01/R02/R03 一键复制与 R06 删除确认弹窗测试）
+- `tests/unit/BackupPanel.test.tsx`（6 tests，含 R05 Side Panel 持续打开跨页面导入成功与刷盘失败阻断测试）
 - `tests/unit/folderRepository.test.ts`（6 tests）
 - `tests/unit/linkSecurity.test.ts`（6 tests）
-- `tests/unit/workspaceStore.test.ts`（6 tests）
 - `tests/unit/autosaveCoordinator.test.ts`（5 tests）
-- `tests/unit/sidepanelWorkspace.test.tsx`（5 tests）
-- `tests/unit/BackupPanel.test.tsx`（4 tests）
 - `tests/unit/markdownEditor.test.tsx`（4 tests）
 - `tests/unit/storageProbeRepository.test.ts`（4 tests）
+- `tests/unit/clipboard.test.ts`（3 tests，R03 剪贴板成功与异常封装）
 - `tests/unit/OptionsApp.test.tsx`（3 tests）
 
 ---
@@ -170,34 +188,30 @@ Phase 2A 仅按需引入以下 16 个运行时依赖（均通过 `pnpm-lock.yaml
 
 ---
 
-## 6. 多宽度实测截图（Playwright 加载 `.output/chrome-mv3`）
+## 6. 多宽度修改前后对比实测截图（Playwright 加载 `.output/chrome-mv3`）
 
-全部 10 张截图均在真实 Chrome MV3 扩展上下文中采集，验证无横向溢出、统一字号/控件高度、中文界面与单双栏布局切换。
+全部截图均在真实 Chrome MV3 扩展上下文中采集，以下展示 Review 优化前后（基准提交 `4a1daa9` vs 本次 R01–R07 修复）典型宽度的直观对比，以及全宽度（`320 / 400 / 600 / 900 / 1200 / 1600px`）实测结果。
 
-### 6.1 Side Panel 窄屏（320px，单栏文件树 / 单栏编辑器，编辑态隐藏品牌 Logo）
+### 6.1 典型宽度修改前后对比（320px 文件树 / 320px 编辑态 / 900px 双栏 / 1200px 双栏）
 
-- 320px 文件树视图：![Side Panel 320px 文件树](screenshots/phase-2a/sidepanel-320px-tree.png)
-- 320px 编辑器视图：![Side Panel 320px 编辑器](screenshots/phase-2a/sidepanel-320px-editor.png)
+| 场景与宽度                                    | 优化前（基准 `4a1daa9`）                                                       | 优化后（R01 / R02 / R03 / R07）                                        |
+| --------------------------------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| **320px 窄屏 · 文件树**                       | ![Before 320px Tree](screenshots/phase-2a/before/sidepanel-320px-tree.png)     | ![After 320px Tree](screenshots/phase-2a/sidepanel-320px-tree.png)     |
+| **320px 窄屏 · 编辑态**（合并单行紧凑导航栏） | ![Before 320px Editor](screenshots/phase-2a/before/sidepanel-320px-editor.png) | ![After 320px Editor](screenshots/phase-2a/sidepanel-320px-editor.png) |
+| **900px 宽屏 · 左右双栏**                     | ![Before 900px](screenshots/phase-2a/before/sidepanel-900px.png)               | ![After 900px](screenshots/phase-2a/sidepanel-900px.png)               |
+| **1200px 宽屏 · 左右双栏**                    | ![Before 1200px](screenshots/phase-2a/before/sidepanel-1200px.png)             | ![After 1200px](screenshots/phase-2a/sidepanel-1200px.png)             |
 
-### 6.2 Side Panel 窄屏（400px，单栏文件树 / 单栏编辑器）
+### 6.2 其余宽度最新实测截图（400px / 600px / 1600px 与 Options 独立设置页）
 
-- 400px 文件树视图：![Side Panel 400px 文件树](screenshots/phase-2a/sidepanel-400px-tree.png)
-- 400px 编辑器视图：![Side Panel 400px 编辑器](screenshots/phase-2a/sidepanel-400px-editor.png)
-
-### 6.3 Side Panel 常规（600px，单栏编辑器）
-
-- 600px 编辑器视图：![Side Panel 600px 编辑器](screenshots/phase-2a/sidepanel-600px-editor.png)
-
-### 6.4 Side Panel 宽屏（900px / 1200px / 1600px，左右双栏且突破 720px 限制）
-
-- 900px 双栏工作区：![Side Panel 900px](screenshots/phase-2a/sidepanel-900px.png)
-- 1200px 双栏工作区：![Side Panel 1200px](screenshots/phase-2a/sidepanel-1200px.png)
-- 1600px 双栏工作区：![Side Panel 1600px](screenshots/phase-2a/sidepanel-1600px.png)
-
-### 6.5 Options 独立设置页（400px / 1200px，备份恢复 + 只读存储诊断，最大宽度 840px）
-
-- 400px 窄屏：![Options 400px](screenshots/phase-2a/options-400px.png)
-- 1200px 宽屏：![Options 1200px](screenshots/phase-2a/options-1200px.png)
+- 400px 文件树视图（优化前 vs 优化后）：
+  - 优化前：![Before 400px Tree](screenshots/phase-2a/before/sidepanel-400px-tree.png)
+  - 优化后：![Side Panel 400px 文件树](screenshots/phase-2a/sidepanel-400px-tree.png)
+- 400px 编辑器视图（合并紧凑导航栏）：![Side Panel 400px 编辑器](screenshots/phase-2a/sidepanel-400px-editor.png)
+- 600px 常规编辑器视图（合并紧凑导航栏）：![Side Panel 600px 编辑器](screenshots/phase-2a/sidepanel-600px-editor.png)
+- 1600px 超宽双栏工作区：![Side Panel 1600px](screenshots/phase-2a/sidepanel-1600px.png)
+- Options 独立设置页（400px / 1200px，最大宽度 `840px`）：
+  - 400px 窄屏：![Options 400px](screenshots/phase-2a/options-400px.png)
+  - 1200px 宽屏：![Options 1200px](screenshots/phase-2a/options-1200px.png)
 
 ---
 

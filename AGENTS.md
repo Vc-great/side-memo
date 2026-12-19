@@ -15,11 +15,11 @@ SideMemo 采用单仓库、按职责分层的 WXT + React + TypeScript 架构，
 - `src/features/`：按业务领域组织的独立功能模块，包括 `autosave/`（防抖与单笔记串行写入协调器）、`backup/`（JSON 备份恢复面板）、`editor/`（Milkdown Crepe 编辑器集成、中文词条、精选语言与链接安全校验）、`tree/`（二级文件树、搜索、弹窗与回收站面板）。
 - `src/repositories/`：本地数据持久化边界。所有对 `chrome.storage` / `browser.storage` 的读写必须通过本层封装（`storageClient`、`folderRepository`、`noteRepository`、`workspacePrefsRepository`、`backupRepository` 等），禁止在 UI 组件中散落原始存储调用。
 - `src/schemas/`：Zod v4 数据契约与运行时校验（如 `src/schemas/notes.ts`），作为持久化实体与备份信封的单一类型来源。
-- `src/services/`：跨入口通信与浏览器能力桥接（如 `runtime.sendMessage` 封装与运行时类型守卫）。
+- `src/services/`：跨入口通信与浏览器能力桥接（如 `runtimeBridge.ts` 的运行时类型守卫、`workspaceImportSync.ts` 的 Options 与 Side Panel 跨页面导入一致性协调）。
 - `src/stores/`：Zustand v5 前端状态管理（如 `workspaceStore.ts`），统一托管活跃数据、草稿缓存、搜索过滤、保存状态与自动保存调度。
 - `src/styles/`：全局 CSS reset / CSS 变量与 Ant Design `ThemeConfig` 配置。
 - `src/types/`：纯 TypeScript 类型与协议定义。
-- `src/utils/`：无副作用或纯浏览器文件辅助工具（如 `exportFile.ts` 的 `.md` / `.json` 本地下载与文件名安全化）。
+- `src/utils/`：无副作用或纯浏览器文件/剪贴板辅助工具（如 `exportFile.ts` 的 `.md` / `.json` 本地下载与文件名安全化、`clipboard.ts` 的纯 Markdown 剪贴板写入与异常封装）。
 - 未来按需引入（严禁预先创建空目录与空文件）：`src/hooks/`。
 
 ## 2. 代码风格与命名规范
@@ -33,7 +33,12 @@ SideMemo 采用单仓库、按职责分层的 WXT + React + TypeScript 架构，
   - 使用 Ant Design v6 默认主题算法（`theme.defaultAlgorithm`，不默认启用过度紧凑的 `compactAlgorithm`），统一配置于 `src/styles/theme.ts`，同时作用于 Side Panel 与 Options。
   - **统一字号与控件尺寸**：UI 正文字体默认 `14px`、编辑器正文字体 `15–16px`（当前通过 `--crepe-base-font-size: 15px` 与行高 `1.7` 控制阅读写作舒适度）、辅助文字默认 `13px`、卡片标题 `15–16px`、页面标题 `18px`，按钮与输入框默认高度 `32px`。Theme Token 与 CSS Variables / CSS Modules 保持同步，避免在局部样式中重复设置过小字号。
   - **默认简体中文界面**：所有用户可见界面默认使用简体中文，入口 HTML 声明 `lang="zh-CN"`，`ConfigProvider` 配置 `antd/locale/zh_CN`，编辑器悬浮工具栏与代码块提示统一提供中文本地化词条（`ZH_CN_CREPE_LOCALE`）；保留 `SideMemo` 品牌名称及必要的英文技术标识（如 `Manifest V3`、`Service Worker`、`Markdown`、`JSON`、`sidePanel`、`storage` 等）。当前阶段不引入国际化框架与多语言切换设置。
-  - **响应式布局与 CSS 断点切换**：使用原生 CSS Grid、Flexbox 与 Media Queries 实现实时宽度适配，不引入额外响应式框架。断点为 `320–479px`（窄屏）、`480–767px`（常规）、`768px` 及以上（宽屏）。Side Panel 主内容区域不设 `max-width: 720px` 限制，宽屏下自动扩展为左右双栏工作区；Options 独立页面保留合理内容最大宽度（`840px`）。**严禁因视口跨越 `768px` 断点而条件卸载并重建编辑器子树**——文件树与编辑器必须保持稳定 DOM 挂载结构，仅通过 CSS 媒体查询与状态属性（如 `data-mobile-pane`）控制显隐与分栏排布，确保拖拽调整侧边栏宽度时编辑器实例不重建、草稿不丢失。
+  - **高频操作一级入口、图标化工具栏与 Tooltip 规范**：
+    - Side Panel 高频工具栏与行级快捷操作（设置、返回、更多、新建笔记、新建目录、回收站、目录快捷新建、笔记一键复制）采用无文字图标按钮，统一配备 Ant Design `Tooltip`、`aria-label` 与明确的 `:focus-visible` 键盘焦点反馈。
+    - 图标视觉尺寸统一控制在 `16–18px`，交互点击热区保持 `28–32px`（顶栏与工具栏图标 `32×32px`，紧凑文件树行内图标 `28×28px`）。
+    - 主要高频操作必须一级直接可见（目录行右侧直接提供快捷新建笔记图标、笔记行/搜索结果右侧及编辑器顶部直接提供一键复制图标，且树/搜索复制不切换当前编辑笔记），低频操作（重命名、移动、置顶、源码切换、导出、删除）收口至“更多”菜单。
+    - 文件夹与根目录笔记以统一紧凑文件树组织，不堆砌大面积文字工具按钮与冗余分组标题；删除确认、覆盖导入确认、异常重试等关键风险或恢复动作必须保留明确中文文字按钮。
+  - **响应式布局与 CSS 断点切换**：使用原生 CSS Grid、Flexbox 与 Media Queries 实现实时宽度适配，不引入额外响应式框架。断点为 `320–479px`（窄屏）、`480–767px`（常规）、`768px` 及以上（宽屏）。窄屏/常规编辑态（`< 768px`）将返回、目录信息、复制与更多操作合并至单行紧凑导航栏（隐藏外层顶栏），避免双层顶栏挤占写作空间；Side Panel 主内容区域不设 `max-width: 720px` 限制，宽屏下自动扩展为左右双栏工作区；Options 独立页面保留合理内容最大宽度（`840px`）。**严禁因视口跨越 `768px` 断点而条件卸载并重建编辑器子树**——文件树与编辑器必须保持稳定 DOM 挂载结构，仅通过 CSS 媒体查询与状态属性（如 `data-mobile-pane`）控制显隐与分栏排布，确保拖拽调整侧边栏宽度时编辑器实例不重建、草稿不丢失。
   - 局部样式一律使用 CSS Modules，不引入全局样式污染，确保任意 320px–1600px 宽度下不出现横向溢出。
 - **格式化与静态检查**：提交前必须确保 `pnpm lint`、`pnpm format:check`、`pnpm typecheck` 全部通过。
 
@@ -61,6 +66,9 @@ SideMemo 采用单仓库、按职责分层的 WXT + React + TypeScript 架构，
   - 所有清理逻辑必须通过 `StorageClient.clearByPrefix` 的严格前缀白名单执行，绝不能调用无过滤的 `storage.local.clear()` 误删用户数据。
 - **防御性读取与严格 Schema 校验**：所有业务实体与导入备份均使用 Zod v4（`src/schemas/notes.ts`）做运行时结构校验（含严格禁止文件夹 `parentId` 嵌套）；读取单条损坏记录时记录告警并安全跳过，避免破坏整个工作区渲染。
 - **语法保真与仅脏保存**：编辑器以纯 Markdown 文本作为唯一持久化源并开启 `preserveSource: true`；仅在用户实际修改产生 dirty 状态时触发防抖与串行落盘，单纯浏览或切换笔记绝不无意义回写覆盖原始内容与修订号。
+- **覆盖导入防丢与失败回滚**：`backupRepository.importBackup` 执行覆盖导入（`replace`）时**严禁先清空原数据再写入新数据**；必须先对现有命名空间做快照、先写入新记录、确认写入成功后再清理过时旧键，并在写入或清理失败时自动回滚至原快照，确保配额不足或存储异常时原有数据零丢失。
+- **跨页面导入一致性**：Options 执行数据导入前必须经 `workspaceImportSync` 通知持续打开的 Side Panel 先刷盘未保存草稿并暂停自动保存写入；若刷盘失败则中止导入；导入成功后广播通知并配合 `sidememo:v1:meta:import-sync` 标记刷新工作区，全程不新增 Manifest 权限。
+- **草稿保护与刷盘失败拦截**：`workspaceStore` 在执行删除笔记、删除目录、快速切换、重命名、移动、置顶等操作前必须检查 `flushNote` / `flushActiveNote` 返回值；自动保存失败时抛出 `UnsavedDraftError` 阻止静默丢弃草稿，并要求用户通过明确文字确认弹窗选择保留或放弃修改。
 - **安全外链白名单**：点击笔记内链接必须经过 `src/features/editor/linkSecurity.ts` 校验，仅允许 `http:`、`https:`、`mailto:` 协议并以 `noopener,noreferrer` 在新标签页打开，拦截 `javascript:`、`data:`、`vbscript:`、`file:` 等危险协议。
 
 ## 6. 测试要求
