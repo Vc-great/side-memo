@@ -30,7 +30,7 @@ export function StorageProbeCard({
   repository = storageProbeRepository,
   onVerifyWithBackground,
 }: StorageProbeCardProps) {
-  const [inputValue, setInputValue] = useState('SideMemo Phase 1 probe value');
+  const [inputValue, setInputValue] = useState('SideMemo Phase 1 存储验证值');
   const [record, setRecord] = useState<StorageProbeRecord | null>(null);
   const [keyCount, setKeyCount] = useState(0);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -83,10 +83,10 @@ export function StorageProbeCard({
   const handleCreate = () => {
     const trimmed = inputValue.trim();
     if (!trimmed) {
-      setErrorMessage('Please enter a non-empty probe value.');
+      setErrorMessage('请输入非空的存储验证值。');
       return;
     }
-    void runAction('Created probe record in chrome.storage.local.', async () => {
+    void runAction('已在 chrome.storage.local 中创建验证记录。', async () => {
       await repository.create(trimmed);
       await loadRecord();
     });
@@ -95,38 +95,38 @@ export function StorageProbeCard({
   const handleUpdate = () => {
     const trimmed = inputValue.trim();
     if (!trimmed) {
-      setErrorMessage('Please enter a non-empty probe value.');
+      setErrorMessage('请输入非空的存储验证值。');
       return;
     }
-    void runAction('Updated probe record in chrome.storage.local.', async () => {
+    void runAction('已在 chrome.storage.local 中更新验证记录。', async () => {
       await repository.update(trimmed);
       await loadRecord();
     });
   };
 
   const handleRead = () => {
-    void runAction('Read latest probe record from chrome.storage.local.', async () => {
+    void runAction('已从 chrome.storage.local 读取最新验证记录。', async () => {
       await loadRecord();
     });
   };
 
   const handleDelete = () => {
-    void runAction('Deleted probe record from chrome.storage.local.', async () => {
+    void runAction('已从 chrome.storage.local 删除验证记录。', async () => {
       await repository.remove();
       await loadRecord();
     });
   };
 
   const handleClearNamespace = () => {
-    void runAction('Cleared isolated probe namespace.', async () => {
+    void runAction('已清理隔离的验证命名空间。', async () => {
       const removed = await repository.clearNamespace();
       await loadRecord();
-      setSwProbeStatus(`Cleared ${removed} key(s) under probe namespace.`);
+      setSwProbeStatus(`已清理验证命名空间下的 ${removed} 个键。`);
     });
   };
 
   const handleVerifyViaBackground = () => {
-    void runAction('Verified persisted record via Background Service Worker.', async () => {
+    void runAction('已通过 Background Service Worker 核验持久化记录。', async () => {
       const verifier =
         onVerifyWithBackground ??
         (async () => {
@@ -139,47 +139,49 @@ export function StorageProbeCard({
       const result = await verifier();
       setSwProbeStatus(
         result.record
-          ? `SW read "${result.record.value}" (rev ${result.record.revision}, keys: ${result.namespaceKeyCount})`
-          : `SW confirmed empty probe namespace (keys: ${result.namespaceKeyCount})`,
+          ? `SW 读取成功：“${result.record.value}”（修订 v${result.record.revision}，键数：${result.namespaceKeyCount}）`
+          : `SW 确认验证命名空间为空（键数：${result.namespaceKeyCount}）`,
       );
     });
   };
 
   return (
     <Card
-      size="small"
       className={styles.card}
+      data-testid="storage-probe-card"
       title={
         <Space size={6}>
           <DatabaseOutlined />
-          <span>Storage Verification</span>
+          <span>本地存储验证</span>
         </Space>
       }
       extra={
         <Tag color={record ? 'processing' : 'default'} data-testid="probe-key-count">
-          Keys: {keyCount}
+          键数：{keyCount}
         </Tag>
       }
     >
       <div className={styles.stack}>
         <div className={styles.metaRow}>
-          <Typography.Text type="secondary">Namespace</Typography.Text>
+          <Typography.Text type="secondary" className={styles.secondaryText}>
+            命名空间
+          </Typography.Text>
           <Typography.Text code className={styles.mono}>
             {STORAGE_PROBE_NAMESPACE}*
           </Typography.Text>
         </div>
 
         <Input
-          aria-label="Probe value"
+          aria-label="存储验证值"
           data-testid="probe-input"
           value={inputValue}
           onChange={(event) => setInputValue(event.target.value)}
-          placeholder="Enter test value for Chrome Storage"
+          placeholder="输入用于验证 Chrome Storage 的测试值"
           allowClear
           disabled={busy}
         />
 
-        <div className={styles.actions}>
+        <div className={styles.actions} data-testid="probe-actions">
           <Button
             type="primary"
             icon={<PlusOutlined />}
@@ -187,7 +189,7 @@ export function StorageProbeCard({
             loading={busy}
             data-testid="probe-create-btn"
           >
-            Create
+            写入
           </Button>
           <Button
             icon={<EditOutlined />}
@@ -195,7 +197,7 @@ export function StorageProbeCard({
             loading={busy}
             data-testid="probe-update-btn"
           >
-            Update
+            更新
           </Button>
           <Button
             icon={<ReloadOutlined />}
@@ -203,7 +205,7 @@ export function StorageProbeCard({
             loading={busy}
             data-testid="probe-read-btn"
           >
-            Read
+            读取
           </Button>
           <Button
             danger
@@ -212,7 +214,7 @@ export function StorageProbeCard({
             loading={busy}
             data-testid="probe-delete-btn"
           >
-            Delete
+            删除
           </Button>
           <Button
             icon={<ClearOutlined />}
@@ -220,7 +222,7 @@ export function StorageProbeCard({
             loading={busy}
             data-testid="probe-clear-btn"
           >
-            Clean
+            清理
           </Button>
           <Button
             icon={<SafetyCertificateOutlined />}
@@ -228,30 +230,34 @@ export function StorageProbeCard({
             loading={busy}
             data-testid="probe-sw-verify-btn"
           >
-            SW Read
+            SW 核验
           </Button>
         </div>
 
         <div className={styles.recordBox} data-testid="probe-record-box">
           {record ? (
             <Descriptions size="small" column={1} colon={false}>
-              <Descriptions.Item label="Value">
+              <Descriptions.Item label="存储值">
                 <Typography.Text strong data-testid="probe-record-value" className={styles.mono}>
                   {record.value}
                 </Typography.Text>
               </Descriptions.Item>
-              <Descriptions.Item label="Revision">
+              <Descriptions.Item label="修订版本">
                 <span data-testid="probe-record-revision">{record.revision}</span>
               </Descriptions.Item>
-              <Descriptions.Item label="Updated">
+              <Descriptions.Item label="更新时间">
                 <Typography.Text type="secondary" className={styles.mono}>
                   {record.updatedAt}
                 </Typography.Text>
               </Descriptions.Item>
             </Descriptions>
           ) : (
-            <Typography.Text type="secondary" data-testid="probe-empty-state">
-              No probe record stored in local storage.
+            <Typography.Text
+              type="secondary"
+              className={styles.secondaryText}
+              data-testid="probe-empty-state"
+            >
+              当前本地存储中暂无验证记录。
             </Typography.Text>
           )}
         </div>
@@ -261,7 +267,11 @@ export function StorageProbeCard({
         )}
 
         {statusMessage && (
-          <Typography.Text type="secondary" data-testid="probe-last-action">
+          <Typography.Text
+            type="secondary"
+            className={styles.secondaryText}
+            data-testid="probe-last-action"
+          >
             {statusMessage}
           </Typography.Text>
         )}

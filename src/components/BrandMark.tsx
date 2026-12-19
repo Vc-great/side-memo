@@ -10,7 +10,7 @@ export function BrandMark({ size = 24 }: BrandMarkProps) {
       viewBox="0 0 128 128"
       fill="none"
       role="img"
-      aria-label="SideMemo logo"
+      aria-label="SideMemo 图标"
     >
       <defs>
         <linearGradient

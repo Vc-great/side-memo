@@ -7,9 +7,9 @@ export default defineConfig({
   manifest: {
     name: 'SideMemo',
     short_name: 'SideMemo',
-    description: 'A lightweight, local-first Chrome side panel notes extension.',
+    description: '轻量级、本地优先的 Chrome 侧边栏笔记扩展。',
     action: {
-      default_title: 'Open SideMemo',
+      default_title: '打开 SideMemo',
     },
     permissions: ['sidePanel', 'storage'],
     icons: {

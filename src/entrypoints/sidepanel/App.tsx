@@ -81,48 +81,50 @@ export default function App() {
         <div className={styles.brand}>
           <BrandMark size={24} />
           <div className={styles.titleGroup}>
-            <Typography.Title level={5} className={styles.brandTitle}>
+            <Typography.Title level={4} className={styles.brandTitle}>
               SideMemo
             </Typography.Title>
             <Tag color="blue">Phase 1</Tag>
           </div>
         </div>
         <Button
-          size="small"
           icon={<SettingOutlined />}
           onClick={handleOpenOptions}
           data-testid="open-options-btn"
         >
-          Options
+          设置
         </Button>
       </header>
 
-      <main className={styles.content}>
+      <main className={styles.content} data-testid="sidepanel-content">
         <Card
-          size="small"
+          className={styles.card}
+          data-testid="workspace-foundation-card"
           title={
             <Space size={6}>
               <ThunderboltOutlined />
-              <span>Workspace Foundation</span>
+              <span>工作区基础</span>
             </Space>
           }
           extra={
             <Button
-              size="small"
               type="text"
               icon={<ReloadOutlined />}
               loading={pinging}
               onClick={() => void checkBackground()}
               data-testid="ping-sw-btn"
             >
-              Ping SW
+              检测 SW
             </Button>
           }
         >
-          <Space orientation="vertical" size={8} style={{ width: '100%' }}>
-            <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
-              Local-first Chrome Side Panel extension foundation. Core note workflows begin in Phase
-              2.
+          <Space orientation="vertical" size={12} style={{ width: '100%' }}>
+            <Typography.Paragraph
+              type="secondary"
+              className={styles.secondaryParagraph}
+              data-testid="workspace-subtitle"
+            >
+              本地优先的 Chrome 侧边栏扩展基础架构，核心笔记功能将于 Phase 2 启动。
             </Typography.Paragraph>
 
             <Descriptions size="small" column={1} colon={false}>
@@ -130,31 +132,31 @@ export default function App() {
                 {swInfo ? (
                   <Badge
                     status="success"
-                    text={`Active (v${swInfo.version})`}
+                    text={`运行中 (v${swInfo.version})`}
                     data-testid="sw-status-badge"
                   />
                 ) : (
                   <Badge
                     status={swError ? 'error' : 'processing'}
-                    text={swError ? 'Unavailable' : 'Checking...'}
+                    text={swError ? '不可用' : '检测中...'}
                     data-testid="sw-status-badge"
                   />
                 )}
               </Descriptions.Item>
-              <Descriptions.Item label="Action Click">
+              <Descriptions.Item label="点击扩展图标">
                 <Tag
                   color={swInfo?.openPanelOnActionClick ? 'green' : 'default'}
                   icon={swInfo?.openPanelOnActionClick ? <CheckCircleOutlined /> : undefined}
                   data-testid="action-click-tag"
                 >
                   {swInfo?.openPanelOnActionClick === true
-                    ? 'Opens Side Panel'
+                    ? '打开侧边栏'
                     : swInfo?.openPanelOnActionClick === false
-                      ? 'Disabled'
-                      : 'Pending check'}
+                      ? '未启用'
+                      : '待检测'}
                 </Tag>
               </Descriptions.Item>
-              <Descriptions.Item label="Permissions">
+              <Descriptions.Item label="扩展权限">
                 <div className={styles.tagRow} data-testid="permissions-list">
                   {manifestSummary.permissions.map((permission) => (
                     <Tag key={permission}>{permission}</Tag>
@@ -171,8 +173,8 @@ export default function App() {
       </main>
 
       <footer className={styles.footer}>
-        <Typography.Text type="secondary">
-          SideMemo v{manifestSummary.version} · Manifest V3 · Local-first
+        <Typography.Text type="secondary" className={styles.secondaryText}>
+          SideMemo v{manifestSummary.version} · Manifest V3 · 本地优先
         </Typography.Text>
       </footer>
     </div>

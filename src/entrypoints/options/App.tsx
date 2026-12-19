@@ -76,16 +76,20 @@ export default function App() {
 
   return (
     <div className={styles.page}>
-      <div className={styles.container}>
+      <div className={styles.container} data-testid="options-container">
         <header className={styles.header}>
           <div className={styles.brand}>
             <BrandMark size={36} />
             <div>
               <Typography.Title level={4} className={styles.title}>
-                SideMemo Options
+                SideMemo 设置
               </Typography.Title>
-              <Typography.Text type="secondary">
-                Standalone extension settings page · Phase 1 Foundation
+              <Typography.Text
+                type="secondary"
+                className={styles.subtitle}
+                data-testid="options-subtitle"
+              >
+                独立扩展设置页 · Phase 1 基础架构
               </Typography.Text>
             </div>
           </div>
@@ -96,16 +100,21 @@ export default function App() {
           title={
             <Space size={6}>
               <InfoCircleOutlined />
-              <span>Extension Runtime Summary</span>
+              <span>扩展运行摘要</span>
             </Space>
           }
         >
-          <Descriptions size="small" column={1} bordered>
-            <Descriptions.Item label="Extension Name">{metadata.name}</Descriptions.Item>
-            <Descriptions.Item label="Manifest Version">
+          <Descriptions
+            size="small"
+            column={1}
+            bordered
+            styles={{ label: { whiteSpace: 'nowrap' } }}
+          >
+            <Descriptions.Item label="扩展名称">{metadata.name}</Descriptions.Item>
+            <Descriptions.Item label="Manifest 版本">
               MV{metadata.manifestVersion}
             </Descriptions.Item>
-            <Descriptions.Item label="Granted Permissions">
+            <Descriptions.Item label="已授予权限">
               <div className={styles.tags} data-testid="options-permissions">
                 {metadata.permissions.map((permission) => (
                   <Tag key={permission} color="geekblue">
@@ -114,8 +123,8 @@ export default function App() {
                 ))}
               </div>
             </Descriptions.Item>
-            <Descriptions.Item label="Storage Model">
-              Local-first via Chrome Storage API (no external telemetry or remote scripts)
+            <Descriptions.Item label="存储模式">
+              基于 Chrome Storage API 的本地优先存储（无外部遥测与远程脚本）
             </Descriptions.Item>
           </Descriptions>
         </Card>
@@ -124,38 +133,41 @@ export default function App() {
           title={
             <Space size={6}>
               <DatabaseOutlined />
-              <span>Shared Storage Probe Status</span>
+              <span>共享存储探针状态</span>
             </Space>
           }
           extra={
             <Button
-              size="small"
               icon={<ReloadOutlined />}
               loading={loading}
               onClick={() => void refreshProbe()}
               data-testid="options-refresh-probe-btn"
             >
-              Refresh
+              刷新
             </Button>
           }
         >
           <Descriptions size="small" column={1} colon={false}>
-            <Descriptions.Item label="Namespace">
+            <Descriptions.Item label="命名空间">
               <Typography.Text code className={styles.mono}>
                 {STORAGE_PROBE_NAMESPACE}*
               </Typography.Text>
             </Descriptions.Item>
-            <Descriptions.Item label="Active Keys">
+            <Descriptions.Item label="有效键数">
               <span data-testid="options-probe-count">{keyCount}</span>
             </Descriptions.Item>
-            <Descriptions.Item label="Persisted Value">
+            <Descriptions.Item label="持久化数据">
               {probeRecord ? (
                 <Typography.Text strong className={styles.mono} data-testid="options-probe-value">
-                  {probeRecord.value} (rev {probeRecord.revision})
+                  {probeRecord.value}（修订 v{probeRecord.revision}）
                 </Typography.Text>
               ) : (
-                <Typography.Text type="secondary" data-testid="options-probe-empty">
-                  No probe record currently stored.
+                <Typography.Text
+                  type="secondary"
+                  className={styles.secondaryText}
+                  data-testid="options-probe-empty"
+                >
+                  当前暂无已存储的验证记录。
                 </Typography.Text>
               )}
             </Descriptions.Item>
@@ -164,7 +176,7 @@ export default function App() {
             <Alert
               type="error"
               showIcon
-              title="Failed to read storage probe status"
+              title="读取共享存储探针状态失败"
               description={probeError}
               className={styles.probeAlert}
               data-testid="options-probe-error"
@@ -175,8 +187,8 @@ export default function App() {
         <Alert
           type="info"
           showIcon
-          title="Phase 1 Scope Notice"
-          description="This options page establishes the standalone settings entrypoint. User preferences, backup/export controls, and feature toggles will be added in subsequent phases."
+          title="Phase 1 范围说明"
+          description="当前设置页用于建立独立扩展设置入口，偏好配置、备份导入导出与功能开关将在后续阶段逐步完善。"
         />
       </div>
     </div>

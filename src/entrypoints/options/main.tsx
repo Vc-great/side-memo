@@ -1,4 +1,5 @@
 import { App as AntdApp, ConfigProvider } from 'antd';
+import zhCN from 'antd/locale/zh_CN';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@/styles/global.css';
@@ -12,7 +13,7 @@ if (!rootElement) {
 
 createRoot(rootElement).render(
   <StrictMode>
-    <ConfigProvider theme={sideMemoTheme}>
+    <ConfigProvider locale={zhCN} theme={sideMemoTheme}>
       <AntdApp>
         <App />
       </AntdApp>
