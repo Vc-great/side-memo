@@ -1,6 +1,7 @@
 import {
   ArrowLeftOutlined,
   CheckCircleOutlined,
+  CheckOutlined,
   CodeOutlined,
   CopyOutlined,
   DeleteOutlined,
@@ -20,23 +21,33 @@ import {
   Button,
   Dropdown,
   Spin,
-  Tag,
+  Tooltip,
   Typography,
   type MenuProps,
 } from 'antd';
-import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { browser } from 'wxt/browser';
 import { BrandMark } from '@/components/BrandMark';
+import type { MarkdownEditorHandle } from '@/features/editor/MarkdownEditor';
 import { FileTreePanel } from '@/features/tree/FileTreePanel';
 import { MoveNoteModal } from '@/features/tree/TreeModals';
-import { useWorkspaceStore } from '@/stores/workspaceStore';
+import { subscribeWorkspaceImportSync } from '@/services/workspaceImportSync';
+import { UnsavedDraftError, useWorkspaceStore } from '@/stores/workspaceStore';
+import { copyMarkdownToClipboard } from '@/utils/clipboard';
 import { exportNoteAsMarkdown } from '@/utils/exportFile';
 import styles from './App.module.css';
 
 const MarkdownEditor = lazy(() => import('@/features/editor/MarkdownEditor'));
 
+type CopySource = 'tree' | 'search' | 'editor';
+
+interface CopiedState {
+  noteId: string;
+  source: CopySource;
+}
+
 export default function App() {
-  const { message } = AntdApp.useApp();
+  const { message, modal } = AntdApp.useApp();
 
   const initialized = useWorkspaceStore((state) => state.initialized);
   const loading = useWorkspaceStore((state) => state.loading);
@@ -49,6 +60,8 @@ export default function App() {
   const saveErrorByNoteId = useWorkspaceStore((state) => state.saveErrorByNoteId);
   const mobilePane = useWorkspaceStore((state) => state.mobilePane);
   const sourceViewMode = useWorkspaceStore((state) => state.sourceViewMode);
+  const syncGeneration = useWorkspaceStore((state) => state.syncGeneration);
+  const externalImportInProgress = useWorkspaceStore((state) => state.externalImportInProgress);
 
   const initialize = useWorkspaceStore((state) => state.initialize);
   const createNote = useWorkspaceStore((state) => state.createNote);
@@ -58,23 +71,53 @@ export default function App() {
   const moveNote = useWorkspaceStore((state) => state.moveNote);
   const togglePinNote = useWorkspaceStore((state) => state.togglePinNote);
   const deleteNote = useWorkspaceStore((state) => state.deleteNote);
+  const prepareExternalImport = useWorkspaceStore((state) => state.prepareExternalImport);
+  const completeExternalImport = useWorkspaceStore((state) => state.completeExternalImport);
+  const abortExternalImport = useWorkspaceStore((state) => state.abortExternalImport);
   const setMobilePane = useWorkspaceStore((state) => state.setMobilePane);
   const setSourceViewMode = useWorkspaceStore((state) => state.setSourceViewMode);
   const toggleSourceViewMode = useWorkspaceStore((state) => state.toggleSourceViewMode);
 
   const [moveModalOpen, setMoveModalOpen] = useState(false);
+  const [copiedState, setCopiedState] = useState<CopiedState | null>(null);
+
+  const editorHandleRef = useRef<MarkdownEditorHandle | null>(null);
+  const copyFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     void initialize();
   }, [initialize]);
 
   useEffect(() => {
+    return () => {
+      if (copyFeedbackTimerRef.current !== null) {
+        clearTimeout(copyFeedbackTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const syncLiveEditorBeforeFlush = () => {
+      const state = useWorkspaceStore.getState();
+      if (state.activeNoteId === null || !editorHandleRef.current) {
+        return;
+      }
+      const liveMarkdown = editorHandleRef.current.getLatestMarkdown();
+      const baseNote = state.notes.find((item) => item.id === state.activeNoteId);
+      const currentContent = state.drafts[state.activeNoteId]?.content ?? baseNote?.content;
+      if (currentContent !== undefined && liveMarkdown !== currentContent) {
+        state.updateActiveDraft({ content: liveMarkdown });
+      }
+    };
+
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
+        syncLiveEditorBeforeFlush();
         void flushAllNotes();
       }
     };
     const handlePageHide = () => {
+      syncLiveEditorBeforeFlush();
       void flushAllNotes();
     };
 
@@ -86,6 +129,30 @@ export default function App() {
       window.removeEventListener('pagehide', handlePageHide);
     };
   }, [flushAllNotes]);
+
+  // Cross-page consistency (R05): coordinate with Options backup imports while Side Panel stays open.
+  useEffect(() => {
+    return subscribeWorkspaceImportSync({
+      onPrepare: async (importId) => {
+        const state = useWorkspaceStore.getState();
+        if (state.activeNoteId !== null && editorHandleRef.current) {
+          const liveMarkdown = editorHandleRef.current.getLatestMarkdown();
+          const baseNote = state.notes.find((item) => item.id === state.activeNoteId);
+          const currentContent = state.drafts[state.activeNoteId]?.content ?? baseNote?.content;
+          if (currentContent !== undefined && liveMarkdown !== currentContent) {
+            state.updateActiveDraft({ content: liveMarkdown });
+          }
+        }
+        return prepareExternalImport(importId);
+      },
+      onCompleted: async (importId) => {
+        await completeExternalImport(importId);
+      },
+      onAborted: (importId) => {
+        abortExternalImport(importId);
+      },
+    });
+  }, [prepareExternalImport, completeExternalImport, abortExternalImport]);
 
   const activeNote = useMemo(
     () => notes.find((note) => note.id === activeNoteId) ?? null,
@@ -136,29 +203,59 @@ export default function App() {
     [updateActiveDraft],
   );
 
-  const handleCopyMarkdown = useCallback(async () => {
-    if (!activeDraft) {
+  const resolveLatestNoteMarkdown = useCallback((noteId: string): string | null => {
+    const state = useWorkspaceStore.getState();
+    const targetNote = state.notes.find((item) => item.id === noteId);
+    if (!targetNote) {
+      return null;
+    }
+    if (state.activeNoteId === noteId && editorHandleRef.current) {
+      return editorHandleRef.current.getLatestMarkdown();
+    }
+    const draft = state.drafts[noteId];
+    return draft !== undefined ? draft.content : targetNote.content;
+  }, []);
+
+  const handleCopyNoteById = useCallback(
+    async (noteId: string, source: CopySource) => {
+      const markdown = resolveLatestNoteMarkdown(noteId);
+      if (markdown === null) {
+        return;
+      }
+
+      const result = await copyMarkdownToClipboard(markdown);
+      if (result.ok) {
+        if (copyFeedbackTimerRef.current !== null) {
+          clearTimeout(copyFeedbackTimerRef.current);
+        }
+        setCopiedState({ noteId, source });
+        copyFeedbackTimerRef.current = setTimeout(() => {
+          setCopiedState(null);
+          copyFeedbackTimerRef.current = null;
+        }, 1500);
+        message.success('已复制 Markdown 正文');
+      } else {
+        message.error(result.error ?? '复制失败，请手动选择内容复制');
+      }
+    },
+    [message, resolveLatestNoteMarkdown],
+  );
+
+  const handleCopyActiveMarkdown = useCallback(async () => {
+    if (!activeNote) {
       return;
     }
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(activeDraft.content);
-        message.success('已复制 Markdown 内容');
-      } else {
-        message.warning('当前环境不支持直接写入剪贴板');
-      }
-    } catch {
-      message.error('复制失败，请手动选择内容复制');
-    }
-  }, [activeDraft, message]);
+    await handleCopyNoteById(activeNote.id, 'editor');
+  }, [activeNote, handleCopyNoteById]);
 
   const handleExportMarkdown = useCallback(() => {
-    if (!activeDraft) {
+    if (!activeNote || !activeDraft) {
       return;
     }
-    exportNoteAsMarkdown({ title: activeDraft.title, content: activeDraft.content });
+    const latestMarkdown = resolveLatestNoteMarkdown(activeNote.id) ?? activeDraft.content;
+    exportNoteAsMarkdown({ title: activeDraft.title, content: latestMarkdown });
     message.success('已导出 Markdown 文件');
-  }, [activeDraft, message]);
+  }, [activeNote, activeDraft, message, resolveLatestNoteMarkdown]);
 
   const handleRetrySave = async () => {
     const ok = await retrySaveActiveNote();
@@ -183,10 +280,25 @@ export default function App() {
     if (!activeNote) {
       return;
     }
+    const noteId = activeNote.id;
     try {
-      await deleteNote(activeNote.id);
+      await deleteNote(noteId);
       message.success('已移入回收站');
     } catch (error: unknown) {
+      if (error instanceof UnsavedDraftError) {
+        modal.confirm({
+          title: '存在未保存的修改',
+          content: '该笔记自动保存失败，继续删除将丢失未保存草稿。是否放弃修改并删除？',
+          okText: '放弃修改并删除',
+          okType: 'danger',
+          cancelText: '取消',
+          onOk: async () => {
+            await deleteNote(noteId, { forceDiscardUnsaved: true });
+            message.success('已移入回收站');
+          },
+        });
+        return;
+      }
       message.error(error instanceof Error ? error.message : '删除失败');
     }
   };
@@ -212,12 +324,6 @@ export default function App() {
           onClick: () => void toggleSourceViewMode(),
         },
         {
-          key: 'copy',
-          icon: <CopyOutlined />,
-          label: '复制 Markdown',
-          onClick: () => void handleCopyMarkdown(),
-        },
-        {
           key: 'export',
           icon: <DownloadOutlined />,
           label: '导出 Markdown（.md）',
@@ -237,6 +343,14 @@ export default function App() {
     : [];
 
   const renderSaveStatus = () => {
+    if (externalImportInProgress) {
+      return (
+        <span className={styles.statusSaving} data-testid="import-sync-status">
+          <SyncOutlined spin /> 正在同步外部导入...
+        </span>
+      );
+    }
+
     if (!activeNote) {
       return <span>本地优先 · 自动保存</span>;
     }
@@ -268,37 +382,33 @@ export default function App() {
   };
 
   const currentCharCount = activeDraft ? activeDraft.content.length : 0;
+  const isEditorCopied =
+    activeNote !== null && copiedState?.noteId === activeNote.id && copiedState.source === 'editor';
 
   return (
-    <div className={styles.shell}>
-      <header className={styles.header} data-mobile-pane={mobilePane}>
-        <div className={styles.headerLeft}>
-          {mobilePane === 'editor' && (
-            <Button
-              type="text"
-              icon={<ArrowLeftOutlined />}
-              className={styles.mobileBackBtn}
-              onClick={() => setMobilePane('tree')}
-              data-testid="mobile-back-btn"
-            >
-              返回列表
-            </Button>
-          )}
-          <div className={styles.brand}>
-            <BrandMark size={24} />
-            <Typography.Title level={4} className={styles.brandTitle}>
-              SideMemo
-            </Typography.Title>
-          </div>
+    <div
+      className={styles.shell}
+      data-mobile-pane={mobilePane}
+      data-has-active-note={activeNote ? 'true' : 'false'}
+    >
+      <header className={styles.header} data-testid="workspace-header">
+        <div className={styles.brand}>
+          <BrandMark size={22} />
+          <Typography.Title level={4} className={styles.brandTitle}>
+            SideMemo
+          </Typography.Title>
         </div>
 
-        <Button
-          icon={<SettingOutlined />}
-          onClick={handleOpenOptions}
-          data-testid="open-options-btn"
-        >
-          设置
-        </Button>
+        <Tooltip title="设置" mouseEnterDelay={0.2}>
+          <Button
+            type="text"
+            icon={<SettingOutlined />}
+            className={styles.iconBtn}
+            aria-label="设置"
+            onClick={handleOpenOptions}
+            data-testid="open-options-btn"
+          />
+        </Tooltip>
       </header>
 
       {initError && (
@@ -318,7 +428,11 @@ export default function App() {
 
       <main className={styles.workspace} data-testid="workspace-main" data-mobile-pane={mobilePane}>
         <aside className={styles.sidebarPane} data-testid="sidebar-pane">
-          <FileTreePanel />
+          <FileTreePanel
+            onCopyNote={handleCopyNoteById}
+            copiedNoteId={copiedState?.noteId ?? null}
+            copiedSource={copiedState?.source ?? null}
+          />
         </aside>
 
         <section className={styles.editorPane} data-testid="editor-pane">
@@ -329,36 +443,71 @@ export default function App() {
             </div>
           ) : activeNote && activeDraft ? (
             <>
-              <div className={styles.editorMetaBar}>
-                <div className={styles.metaTags}>
-                  <Tag
-                    icon={<FolderOutlined />}
-                    className={styles.metaTag}
-                    data-testid="editor-folder-tag"
-                  >
-                    {activeFolderName}
-                  </Tag>
+              <div className={styles.editorMetaBar} data-testid="editor-nav-bar">
+                <div className={styles.editorNavLeft}>
+                  <Tooltip title="返回笔记列表" mouseEnterDelay={0.2}>
+                    <Button
+                      type="text"
+                      icon={<ArrowLeftOutlined />}
+                      className={`${styles.iconBtn} ${styles.mobileBackBtn}`}
+                      aria-label="返回笔记列表"
+                      onClick={() => setMobilePane('tree')}
+                      data-testid="mobile-back-btn"
+                    />
+                  </Tooltip>
+
+                  <Tooltip title={activeFolderName} mouseEnterDelay={0.4} placement="bottomLeft">
+                    <div className={styles.folderBadge} data-testid="editor-folder-tag">
+                      <FolderOutlined className={styles.folderBadgeIcon} aria-hidden="true" />
+                      <span className={styles.folderBadgeText}>{activeFolderName}</span>
+                    </div>
+                  </Tooltip>
+
                   {activeNote.pinned && (
-                    <Tag
-                      color="blue"
-                      icon={<PushpinFilled />}
-                      className={styles.metaTag}
-                      data-testid="editor-pin-tag"
-                    >
-                      已置顶
-                    </Tag>
+                    <Tooltip title="已置顶" mouseEnterDelay={0.2}>
+                      <span
+                        className={styles.pinBadge}
+                        data-testid="editor-pin-tag"
+                        aria-label="已置顶"
+                      >
+                        <PushpinFilled />
+                      </span>
+                    </Tooltip>
                   )}
                 </div>
 
-                <Dropdown
-                  menu={{ items: moreMenuItems }}
-                  trigger={['click']}
-                  placement="bottomRight"
-                >
-                  <Button icon={<MoreOutlined />} data-testid="note-more-menu-btn">
-                    更多
-                  </Button>
-                </Dropdown>
+                <div className={styles.editorNavActions}>
+                  <Tooltip
+                    title={isEditorCopied ? '已复制' : '复制 Markdown 正文'}
+                    mouseEnterDelay={0.2}
+                  >
+                    <Button
+                      type="text"
+                      icon={isEditorCopied ? <CheckOutlined /> : <CopyOutlined />}
+                      className={`${styles.iconBtn} ${isEditorCopied ? styles.iconBtnSuccess : ''}`}
+                      aria-label="复制 Markdown 正文"
+                      data-testid="editor-copy-btn"
+                      data-copied={isEditorCopied ? 'true' : 'false'}
+                      onClick={() => void handleCopyActiveMarkdown()}
+                    />
+                  </Tooltip>
+
+                  <Dropdown
+                    menu={{ items: moreMenuItems }}
+                    trigger={['click']}
+                    placement="bottomRight"
+                  >
+                    <Tooltip title="更多操作" mouseEnterDelay={0.2}>
+                      <Button
+                        type="text"
+                        icon={<MoreOutlined />}
+                        className={styles.iconBtn}
+                        aria-label="更多操作"
+                        data-testid="note-more-menu-btn"
+                      />
+                    </Tooltip>
+                  </Dropdown>
+                </div>
               </div>
 
               {activeSaveStatus === 'error' && (
@@ -392,6 +541,7 @@ export default function App() {
                   aria-label="笔记标题"
                   className={styles.titleInput}
                   data-testid="note-title-input"
+                  disabled={externalImportInProgress}
                   onChange={(event) => updateActiveDraft({ title: event.target.value })}
                 />
 
@@ -405,13 +555,14 @@ export default function App() {
                     }
                   >
                     <MarkdownEditor
-                      key={activeNote.id}
+                      key={`${activeNote.id}:${syncGeneration}`}
                       noteId={activeNote.id}
                       value={activeDraft.content}
                       sourceMode={sourceViewMode}
+                      editorHandleRef={editorHandleRef}
                       onChange={handleContentChange}
                       onExitSourceMode={() => void setSourceViewMode(false)}
-                      onCopyMarkdown={() => void handleCopyMarkdown()}
+                      onCopyMarkdown={() => void handleCopyActiveMarkdown()}
                     />
                   </Suspense>
                 </div>

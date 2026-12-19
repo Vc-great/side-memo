@@ -8,6 +8,7 @@ const RESPONSIVE_WIDTHS = [320, 400, 600, 900, 1200, 1600] as const;
 const CONTINUOUS_DRAG_WIDTHS = [320, 400, 600, 900, 1200, 1600, 400, 900] as const;
 const UNDO_SHORTCUT = process.platform === 'darwin' ? 'Meta+z' : 'Control+z';
 const REDO_SHORTCUT = process.platform === 'darwin' ? 'Meta+Shift+z' : 'Control+Shift+z';
+const PASTE_SHORTCUT = process.platform === 'darwin' ? 'Meta+v' : 'Control+v';
 
 interface BuiltManifest {
   manifest_version: number;
@@ -152,6 +153,34 @@ async function readMarkdownViaSourceMode(page: Page): Promise<string> {
   return value;
 }
 
+async function readClipboardViaRealPaste(page: Page): Promise<string> {
+  await page.evaluate(() => {
+    const existing = document.getElementById('__sm_e2e_clipboard_probe__');
+    existing?.remove();
+    const probe = document.createElement('textarea');
+    probe.id = '__sm_e2e_clipboard_probe__';
+    probe.style.position = 'fixed';
+    probe.style.top = '0';
+    probe.style.left = '0';
+    probe.style.width = '1px';
+    probe.style.height = '1px';
+    probe.style.opacity = '0.01';
+    document.body.appendChild(probe);
+    probe.focus();
+  });
+
+  await page.keyboard.press(PASTE_SHORTCUT);
+
+  return page.evaluate(() => {
+    const probe = document.getElementById(
+      '__sm_e2e_clipboard_probe__',
+    ) as HTMLTextAreaElement | null;
+    const text = probe?.value ?? '';
+    probe?.remove();
+    return text;
+  });
+}
+
 async function selectMoveTarget(page: Page, folderLabel: string): Promise<void> {
   await page.getByTestId('move-note-select').click();
   const dropdown = page.locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden)').last();
@@ -211,17 +240,30 @@ test.describe('SideMemo Phase 2A Chrome Extension E2E Acceptance (A01–A15)', (
     // 1. Create folder "工作笔记" and verify two-level constraint (no "新建子目录")
     const folderId = await createFolderViaUi(page, '工作笔记');
 
+    // Verify no redundant section titles ("根目录笔记") in unified compact file tree (R07)
+    await expect(page.getByTestId('file-tree-list')).not.toContainText('根目录笔记');
+
     await page.getByTestId(`folder-menu-${folderId}`).click();
     const folderMenu = visibleDropdownMenu(page);
     await expect(folderMenu).toBeVisible();
-    await expect(folderMenu).toContainText('在此目录新建笔记');
     await expect(folderMenu).toContainText('重命名');
     await expect(folderMenu).toContainText('删除目录');
     await expect(folderMenu.getByText('新建子目录')).toHaveCount(0);
-
-    // 2. Create note inside "工作笔记" -> title "周报计划" + content
-    await folderMenu.locator('.ant-dropdown-menu-item', { hasText: '在此目录新建笔记' }).click();
+    await page.keyboard.press('Escape');
     await expect(folderMenu).toBeHidden();
+
+    // 2. Collapse folder, then create note via direct folder-row quick-new-note icon (R02, no menu needed!)
+    await page.getByTestId(`folder-toggle-${folderId}`).click();
+    await expect(page.getByTestId(`folder-toggle-${folderId}`)).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    await page.getByTestId(`folder-new-note-${folderId}`).click();
+    await expect(page.getByTestId(`folder-toggle-${folderId}`)).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+
     const weeklyEditor = await waitForEditorReady(page);
     await page.getByTestId('note-title-input').fill('周报计划');
     await weeklyEditor.click();
@@ -262,7 +304,8 @@ test.describe('SideMemo Phase 2A Chrome Extension E2E Acceptance (A01–A15)', (
     await page.getByTestId(`note-menu-${ideaNoteId}`).click();
     await clickVisibleDropdownItem(page, '置顶');
 
-    await expect(page.getByTestId('editor-pin-tag')).toContainText('已置顶');
+    await expect(page.getByTestId('editor-pin-tag')).toBeVisible();
+    await expect(page.getByTestId('editor-pin-tag')).toHaveAttribute('aria-label', '已置顶');
     const firstRootNote = page
       .getByTestId('root-notes-section')
       .locator('[data-testid^="note-item-"]')
@@ -566,7 +609,7 @@ test.describe('SideMemo Phase 2A Chrome Extension E2E Acceptance (A01–A15)', (
     await page.close();
   });
 
-  test('Test 4 — Autosave ordering, rapid note switching, global search, page reopen & SW restart persistence (A07, A08, A09, A10)', async ({
+  test('Test 4 — Autosave ordering, rapid note switching, global search, one-click copy (R03), page reopen & SW restart persistence (A07, A08, A09, A10)', async ({
     context,
     extensionId,
   }) => {
@@ -576,10 +619,9 @@ test.describe('SideMemo Phase 2A Chrome Extension E2E Acceptance (A01–A15)', (
 
     await page.goto(`chrome-extension://${extensionId}/sidepanel.html`);
 
-    // 1. Create folder "技术文档" + Note A ("前端架构设计") and root Note B ("生活清单")
+    // 1. Create folder "技术文档" + Note A ("前端架构设计") via direct folder quick-new-note icon (R02) and root Note B ("生活清单")
     const techFolderId = await createFolderViaUi(page, '技术文档');
-    await page.getByTestId(`folder-menu-${techFolderId}`).click();
-    await clickVisibleDropdownItem(page, '在此目录新建笔记');
+    await page.getByTestId(`folder-new-note-${techFolderId}`).click();
     const editorAInit = await waitForEditorReady(page);
     await page.getByTestId('note-title-input').fill('前端架构设计');
     await editorAInit.click();
@@ -622,13 +664,34 @@ test.describe('SideMemo Phase 2A Chrome Extension E2E Acceptance (A01–A15)', (
     await expect(editorACheck).toContainText('微前端隔离方案最终版');
     await expect(editorACheck).not.toContainText('采购苹果与香蕉');
 
+    // 2.5. One-click copy verification (R03):
+    // a) Edit live unsaved draft on Note A -> click editor top-bar copy icon -> clipboard gets latest draft (no title appended)
+    await editorACheck.click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' 最新未落盘复制校验');
+    await page.getByTestId('editor-copy-btn').click();
+    await expect(page.getByTestId('editor-copy-btn')).toHaveAttribute('data-copied', 'true');
+    const copiedDraft = await readClipboardViaRealPaste(page);
+    expect(copiedDraft).toContain('微前端隔离方案最终版 最新未落盘复制校验');
+    expect(copiedDraft).not.toContain('前端架构设计');
+
+    // b) Click file tree row copy icon on inactive Note B -> clipboard gets Note B body AND active note stays Note A!
+    await page.getByTestId(`note-copy-${noteBId}`).click();
+    await expect(page.getByTestId(`note-copy-${noteBId}`)).toHaveAttribute('data-copied', 'true');
+    const copiedInactiveNote = await readClipboardViaRealPaste(page);
+    expect(copiedInactiveNote).toContain('牛奶与鸡蛋 采购苹果与香蕉');
+    expect(copiedInactiveNote).not.toContain('生活清单');
+    await expect(page.getByTestId('note-title-input')).toHaveValue('前端架构设计');
+
+    await waitForSaved(page);
+
     await page.getByTestId(`note-item-${noteBId}`).locator('button').first().click();
     const editorBCheck = await waitForEditorReady(page);
     await waitForSaved(page);
     await expect(editorBCheck).toContainText('采购苹果与香蕉');
     await expect(editorBCheck).not.toContainText('微前端隔离方案最终版');
 
-    // 3. Global Search (A10): body keyword -> folder badge "技术文档"; title keyword -> folder badge "根目录"
+    // 3. Global Search (A10) + Search Result One-Click Copy (R03)
     const searchInput = page.getByTestId('global-search-input');
     await searchInput.fill('微前端隔离方案');
     const bodySearchItem = page.getByTestId('search-result-item').first();
@@ -638,6 +701,14 @@ test.describe('SideMemo Phase 2A Chrome Extension E2E Acceptance (A01–A15)', (
       '微前端隔离方案',
     );
     await expect(bodySearchItem.getByTestId('search-result-folder')).toHaveText('技术文档');
+
+    // Click search result copy icon -> copies Note A body WITHOUT switching away from active Note B!
+    await page.getByTestId(`search-copy-${noteAId}`).click();
+    await expect(page.getByTestId(`search-copy-${noteAId}`)).toHaveAttribute('data-copied', 'true');
+    const copiedFromSearch = await readClipboardViaRealPaste(page);
+    expect(copiedFromSearch).toContain('微前端隔离方案最终版 最新未落盘复制校验');
+    expect(copiedFromSearch).not.toContain('前端架构设计');
+    await expect(page.getByTestId('note-title-input')).toHaveValue('生活清单');
 
     await searchInput.fill('生活清单');
     const titleSearchItem = page.getByTestId('search-result-item').first();
@@ -732,8 +803,7 @@ test.describe('SideMemo Phase 2A Chrome Extension E2E Acceptance (A01–A15)', (
 
     // 1. Seed folder & note and verify single-note .md export download
     const backupFolderId = await createFolderViaUi(sidepanel, '备份目录');
-    await sidepanel.getByTestId(`folder-menu-${backupFolderId}`).click();
-    await clickVisibleDropdownItem(sidepanel, '在此目录新建笔记');
+    await sidepanel.getByTestId(`folder-new-note-${backupFolderId}`).click();
     await waitForEditorReady(sidepanel);
     await sidepanel.getByTestId('note-title-input').fill('导出测试笔记');
     await setMarkdownViaSourceMode(sidepanel, '# 导出测试标题\n\n这是本地导出的 Markdown 正文。');
@@ -833,16 +903,13 @@ test.describe('SideMemo Phase 2A Chrome Extension E2E Acceptance (A01–A15)', (
     await expect(options.getByTestId('backup-stat-folders')).toHaveText('1');
     await expect(options.getByTestId('backup-stat-notes')).toHaveText('1');
 
-    // 5. Add a new local note, then test merge import (explicit confirmation modal required)
+    // 5. Add a new local note with an UNSAVED draft while Side Panel stays open, then test cross-page merge import (R05)
     await sidepanel.getByTestId('new-note-btn').click();
     const extraEditor = await waitForEditorReady(sidepanel);
     await sidepanel.getByTestId('note-title-input').fill('本地新增笔记');
     await extraEditor.click();
-    await sidepanel.keyboard.type('合并导入时应保留本笔记。');
-    await waitForSaved(sidepanel);
-
-    await options.reload();
-    await expect(options.getByTestId('backup-stat-notes')).toHaveText('2');
+    await sidepanel.keyboard.type('合并导入时应自动刷盘并保留本草稿。');
+    // Intentionally do NOT wait for debounce — trigger merge import in Options immediately!
 
     await options.getByTestId('backup-file-input').setInputFiles({
       name: 'valid-backup.json',
@@ -857,7 +924,14 @@ test.describe('SideMemo Phase 2A Chrome Extension E2E Acceptance (A01–A15)', (
     await expect(options.getByTestId('backup-success-alert')).toBeVisible();
     await expect(options.getByTestId('backup-stat-notes')).toHaveText('2');
 
-    // 6. Test replace import with explicit warning -> verify local notes match backup cleanly
+    // Side Panel stayed open: verify the unsaved draft survived merge import cleanly without manual reload!
+    await expect(sidepanel.getByTestId('file-tree-list')).toContainText('本地新增笔记');
+    await expect(sidepanel.getByTestId('file-tree-list')).toContainText('导出测试笔记');
+    await expect(
+      sidepanel.locator('[data-testid="wysiwyg-editor-host"] .ProseMirror'),
+    ).toContainText('合并导入时应自动刷盘并保留本草稿。');
+
+    // 6. Test cross-page replace import while Side Panel remains open (R05) — NO sidepanel.reload() needed!
     await options.getByTestId('backup-file-input').setInputFiles({
       name: 'valid-backup.json',
       mimeType: 'application/json',
@@ -874,10 +948,10 @@ test.describe('SideMemo Phase 2A Chrome Extension E2E Acceptance (A01–A15)', (
     await expect(options.getByTestId('backup-stat-folders')).toHaveText('1');
     await expect(options.getByTestId('backup-stat-notes')).toHaveText('1');
 
-    // Verify in fresh sidepanel that replaced data matches backup cleanly
-    await sidepanel.reload();
+    // Verify open Side Panel automatically refreshed to match replaced backup cleanly without manual reload!
     await expect(sidepanel.getByTestId('file-tree-list')).toContainText('导出测试笔记');
     await expect(sidepanel.getByTestId('file-tree-list')).not.toContainText('本地新增笔记');
+    await expect(sidepanel.getByTestId('note-title-input')).toHaveValue('导出测试笔记');
 
     sidepanelMonitors.assertClean();
     optionsMonitors.assertClean();
@@ -917,9 +991,8 @@ test.describe('SideMemo Phase 2A Chrome Extension E2E Acceptance (A01–A15)', (
     await clickVisibleDropdownItem(page, '置顶');
     await expect(page.getByTestId('editor-pin-tag')).toBeVisible();
 
-    // Note 2 (in "工作笔记")
-    await page.getByTestId(`folder-menu-${workFolderId}`).click();
-    await clickVisibleDropdownItem(page, '在此目录新建笔记');
+    // Note 2 (in "工作笔记") via direct folder quick-new-note icon (R02)
+    await page.getByTestId(`folder-new-note-${workFolderId}`).click();
     const meetingEditor = await waitForEditorReady(page);
     await page.getByTestId('note-title-input').fill('产品评审纪要');
     await meetingEditor.click();
@@ -934,9 +1007,8 @@ test.describe('SideMemo Phase 2A Chrome Extension E2E Acceptance (A01–A15)', (
     await page.keyboard.type('Local-first 软件的核心价值在于低延迟与用户数据主权。');
     await waitForSaved(page);
 
-    // Note 4 (in "技术资料", rich Markdown showcase)
-    await page.getByTestId(`folder-menu-${techFolderId}`).click();
-    await clickVisibleDropdownItem(page, '在此目录新建笔记');
+    // Note 4 (in "技术资料", rich Markdown showcase) via direct folder quick-new-note icon (R02)
+    await page.getByTestId(`folder-new-note-${techFolderId}`).click();
     await waitForEditorReady(page);
     await page.getByTestId('note-title-input').fill('SideMemo 架构与验收笔记');
 
@@ -973,14 +1045,33 @@ test.describe('SideMemo Phase 2A Chrome Extension E2E Acceptance (A01–A15)', (
     const activeProseMirror = await waitForEditorReady(page);
     await waitForSaved(page);
 
-    // Verify unified typography & control sizing metrics
+    // Verify unified typography & icon-first toolbar control sizing metrics (R01, R07)
     const typographyMetrics = await page.evaluate(() => {
       const heading = document.querySelector('h4');
       const proseMirror = document.querySelector('.ProseMirror');
-      const optionsBtn = document.querySelector('[data-testid="open-options-btn"]');
-      const newNoteBtn = document.querySelector('[data-testid="new-note-btn"]');
-      const newFolderBtn = document.querySelector('[data-testid="new-folder-btn"]');
-      const moreBtn = document.querySelector('[data-testid="note-more-menu-btn"]');
+      const iconTestIds = [
+        'open-options-btn',
+        'new-note-btn',
+        'new-folder-btn',
+        'trash-toggle-btn',
+        'editor-copy-btn',
+        'note-more-menu-btn',
+      ] as const;
+
+      const iconButtons = iconTestIds.map((testId) => {
+        const btn = document.querySelector(`[data-testid="${testId}"]`);
+        const rect = btn?.getBoundingClientRect();
+        const icon = btn?.querySelector('.anticon');
+        return {
+          testId,
+          text: btn?.textContent?.trim() ?? '',
+          ariaLabel: btn?.getAttribute('aria-label') ?? '',
+          width: rect ? Math.round(rect.width) : null,
+          height: rect ? Math.round(rect.height) : null,
+          iconFontSize: icon ? getComputedStyle(icon).fontSize : null,
+        };
+      });
+
       const searchInput = document.querySelector('[data-testid="global-search-input"]');
       const searchWrapper = searchInput?.closest('.ant-input-affix-wrapper') ?? searchInput;
 
@@ -988,12 +1079,7 @@ test.describe('SideMemo Phase 2A Chrome Extension E2E Acceptance (A01–A15)', (
         bodyFontSize: getComputedStyle(document.body).fontSize,
         pageTitleFontSize: heading ? getComputedStyle(heading).fontSize : null,
         editorFontSize: proseMirror ? getComputedStyle(proseMirror).fontSize : null,
-        optionsBtnHeight: optionsBtn ? Math.round(optionsBtn.getBoundingClientRect().height) : null,
-        newNoteBtnHeight: newNoteBtn ? Math.round(newNoteBtn.getBoundingClientRect().height) : null,
-        newFolderBtnHeight: newFolderBtn
-          ? Math.round(newFolderBtn.getBoundingClientRect().height)
-          : null,
-        moreBtnHeight: moreBtn ? Math.round(moreBtn.getBoundingClientRect().height) : null,
+        iconButtons,
         searchHeight: searchWrapper
           ? Math.round(searchWrapper.getBoundingClientRect().height)
           : null,
@@ -1003,11 +1089,23 @@ test.describe('SideMemo Phase 2A Chrome Extension E2E Acceptance (A01–A15)', (
     expect(typographyMetrics.bodyFontSize).toBe('14px');
     expect(typographyMetrics.pageTitleFontSize).toBe('18px');
     expect(['15px', '16px']).toContain(typographyMetrics.editorFontSize);
-    expect(typographyMetrics.optionsBtnHeight).toBe(32);
-    expect(typographyMetrics.newNoteBtnHeight).toBe(32);
-    expect(typographyMetrics.newFolderBtnHeight).toBe(32);
-    expect(typographyMetrics.moreBtnHeight).toBe(32);
     expect(typographyMetrics.searchHeight).toBe(32);
+
+    for (const btn of typographyMetrics.iconButtons) {
+      expect(btn.text, `Icon button ${btn.testId} should have no visible text`).toBe('');
+      expect(btn.ariaLabel.length, `Icon button ${btn.testId} missing aria-label`).toBeGreaterThan(
+        0,
+      );
+      expect(btn.width, `Icon button ${btn.testId} width out of 28-32px`).toBeGreaterThanOrEqual(
+        28,
+      );
+      expect(btn.width, `Icon button ${btn.testId} width out of 28-32px`).toBeLessThanOrEqual(32);
+      expect(btn.height, `Icon button ${btn.testId} height out of 28-32px`).toBeGreaterThanOrEqual(
+        28,
+      );
+      expect(btn.height, `Icon button ${btn.testId} height out of 28-32px`).toBeLessThanOrEqual(32);
+      expect(['16px', '17px', '18px']).toContain(btn.iconFontSize);
+    }
 
     // Type active text and pin live .ProseMirror DOM reference BEFORE continuous width resizing (A14)
     const charCountBeforeTyping = (await page.getByTestId('char-count-stat').textContent()) ?? '';
@@ -1031,13 +1129,17 @@ test.describe('SideMemo Phase 2A Chrome Extension E2E Acceptance (A01–A15)', (
       const metrics = await page.evaluate(() => {
         const globalWin = window as unknown as { __smProseMirrorRef?: Element | null };
         const currentProseMirror = document.querySelector('.ProseMirror');
+        const header = document.querySelector('[data-testid="workspace-header"]');
         const sidebar = document.querySelector('[data-testid="sidebar-pane"]');
         const editorPane = document.querySelector('[data-testid="editor-pane"]');
         const backBtn = document.querySelector('[data-testid="mobile-back-btn"]');
+        const editorCopyBtn = document.querySelector('[data-testid="editor-copy-btn"]');
 
+        const headerStyle = header ? getComputedStyle(header) : null;
         const sidebarStyle = sidebar ? getComputedStyle(sidebar) : null;
         const editorStyle = editorPane ? getComputedStyle(editorPane) : null;
         const backBtnStyle = backBtn ? getComputedStyle(backBtn) : null;
+        const copyBtnStyle = editorCopyBtn ? getComputedStyle(editorCopyBtn) : null;
 
         return {
           scrollWidth: document.documentElement.scrollWidth,
@@ -1045,9 +1147,11 @@ test.describe('SideMemo Phase 2A Chrome Extension E2E Acceptance (A01–A15)', (
           sameProseMirrorInstance:
             currentProseMirror !== null && currentProseMirror === globalWin.__smProseMirrorRef,
           editorText: currentProseMirror?.textContent ?? '',
+          headerDisplay: headerStyle?.display ?? 'none',
           sidebarDisplay: sidebarStyle?.display ?? 'none',
           editorDisplay: editorStyle?.display ?? 'none',
           backBtnDisplay: backBtnStyle?.display ?? 'none',
+          copyBtnDisplay: copyBtnStyle?.display ?? 'none',
           sidebarRect: sidebar ? sidebar.getBoundingClientRect() : null,
           editorRect: editorPane ? editorPane.getBoundingClientRect() : null,
         };
@@ -1062,14 +1166,17 @@ test.describe('SideMemo Phase 2A Chrome Extension E2E Acceptance (A01–A15)', (
       // Editor DOM node NEVER unmounted/remounted & content preserved
       expect(metrics.sameProseMirrorInstance, `Editor remounted at width ${width}px`).toBe(true);
       expect(metrics.editorText).toContain('拖拽宽窄切换不丢失内容验证');
+      expect(metrics.copyBtnDisplay).not.toBe('none');
 
       if (width < 768) {
-        // Single-pane layout (mobilePane === 'editor')
+        // Single-pane layout (mobilePane === 'editor') with merged compact nav bar (R07)
+        expect(metrics.headerDisplay).toBe('none');
         expect(metrics.editorDisplay).not.toBe('none');
         expect(metrics.sidebarDisplay).toBe('none');
         expect(metrics.backBtnDisplay).not.toBe('none');
       } else {
         // Split two-column layout
+        expect(metrics.headerDisplay).not.toBe('none');
         expect(metrics.sidebarDisplay).not.toBe('none');
         expect(metrics.editorDisplay).not.toBe('none');
         expect(metrics.backBtnDisplay).toBe('none');

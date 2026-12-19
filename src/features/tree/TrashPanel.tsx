@@ -1,5 +1,5 @@
 import { ArrowLeftOutlined, DeleteOutlined, RollbackOutlined } from '@ant-design/icons';
-import { Button, Modal, Popconfirm } from 'antd';
+import { Button, Modal, Popconfirm, Tooltip } from 'antd';
 import { useState } from 'react';
 import type { Note } from '@/schemas/notes';
 import styles from './TrashPanel.module.css';
@@ -53,14 +53,16 @@ export function TrashPanel({
     <div className={styles.container} data-testid="trash-panel">
       <div className={styles.header}>
         <div className={styles.headerLeft}>
-          <Button
-            type="text"
-            icon={<ArrowLeftOutlined />}
-            onClick={onBackToTree}
-            data-testid="trash-back-btn"
-          >
-            返回
-          </Button>
+          <Tooltip title="返回文件树" mouseEnterDelay={0.2}>
+            <Button
+              type="text"
+              icon={<ArrowLeftOutlined />}
+              className={styles.backIconBtn}
+              aria-label="返回文件树"
+              onClick={onBackToTree}
+              data-testid="trash-back-btn"
+            />
+          </Tooltip>
           <h2 className={styles.title}>回收站</h2>
           <span className={styles.countBadge}>({trashedNotes.length})</span>
         </div>

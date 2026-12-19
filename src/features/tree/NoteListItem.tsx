@@ -1,4 +1,6 @@
 import {
+  CheckOutlined,
+  CopyOutlined,
   DeleteOutlined,
   EditOutlined,
   FileTextOutlined,
@@ -7,7 +9,7 @@ import {
   PushpinFilled,
   PushpinOutlined,
 } from '@ant-design/icons';
-import { Button, Dropdown, type MenuProps } from 'antd';
+import { Button, Dropdown, Tooltip, type MenuProps } from 'antd';
 import type { SaveStatus } from '@/features/autosave/autosaveCoordinator';
 import type { Note } from '@/schemas/notes';
 import styles from './NoteListItem.module.css';
@@ -16,9 +18,11 @@ export interface NoteListItemProps {
   note: Note;
   displayTitle: string;
   isActive: boolean;
+  isCopied?: boolean;
   indented?: boolean;
   saveStatus?: SaveStatus;
   onSelect: (noteId: string) => void;
+  onCopy: (noteId: string) => void;
   onTogglePin: (noteId: string) => void;
   onRequestMove: (note: Note) => void;
   onRequestRename: (note: Note) => void;
@@ -29,9 +33,11 @@ export function NoteListItem({
   note,
   displayTitle,
   isActive,
+  isCopied = false,
   indented = false,
   saveStatus,
   onSelect,
+  onCopy,
   onTogglePin,
   onRequestMove,
   onRequestRename,
@@ -85,36 +91,58 @@ export function NoteListItem({
       data-note-id={note.id}
       data-active={isActive ? 'true' : 'false'}
     >
-      <button
-        type="button"
-        className={styles.selectBtn}
-        onClick={() => onSelect(note.id)}
-        title={titleLabel}
-      >
-        {note.pinned ? (
-          <PushpinFilled className={styles.pinIcon} aria-label="已置顶" />
-        ) : (
-          <FileTextOutlined className={styles.noteIcon} aria-hidden="true" />
-        )}
-        <span className={styles.titleText}>{titleLabel}</span>
-        {saveStatus === 'error' && (
-          <span className={styles.statusDotError} title="保存失败" aria-label="保存失败" />
-        )}
-        {(saveStatus === 'dirty' || saveStatus === 'saving') && (
-          <span className={styles.statusDotDirty} title="未保存修改" aria-label="未保存修改" />
-        )}
-      </button>
+      <Tooltip title={titleLabel} mouseEnterDelay={0.5} placement="topLeft">
+        <button
+          type="button"
+          className={styles.selectBtn}
+          onClick={() => onSelect(note.id)}
+          aria-current={isActive ? 'page' : undefined}
+        >
+          {note.pinned ? (
+            <PushpinFilled className={styles.pinIcon} aria-label="已置顶" />
+          ) : (
+            <FileTextOutlined className={styles.noteIcon} aria-hidden="true" />
+          )}
+          <span className={styles.titleText}>{titleLabel}</span>
+          {saveStatus === 'error' && (
+            <span className={styles.statusDotError} title="保存失败" aria-label="保存失败" />
+          )}
+          {(saveStatus === 'dirty' || saveStatus === 'saving') && (
+            <span className={styles.statusDotDirty} title="未保存修改" aria-label="未保存修改" />
+          )}
+        </button>
+      </Tooltip>
 
-      <Dropdown menu={{ items: menuItems }} trigger={['click']} placement="bottomRight">
-        <Button
-          type="text"
-          size="small"
-          icon={<MoreOutlined />}
-          className={styles.menuBtn}
-          aria-label={`更多操作：${titleLabel}`}
-          data-testid={`note-menu-${note.id}`}
-        />
-      </Dropdown>
+      <div className={styles.rowActions}>
+        <Tooltip title={isCopied ? '已复制' : '复制 Markdown 正文'} mouseEnterDelay={0.2}>
+          <Button
+            type="text"
+            size="small"
+            icon={isCopied ? <CheckOutlined /> : <CopyOutlined />}
+            className={`${styles.actionIconBtn} ${isCopied ? styles.actionIconBtnSuccess : ''}`}
+            aria-label={`复制 Markdown：${titleLabel}`}
+            data-testid={`note-copy-${note.id}`}
+            data-copied={isCopied ? 'true' : 'false'}
+            onClick={(event) => {
+              event.stopPropagation();
+              onCopy(note.id);
+            }}
+          />
+        </Tooltip>
+
+        <Dropdown menu={{ items: menuItems }} trigger={['click']} placement="bottomRight">
+          <Tooltip title="更多操作" mouseEnterDelay={0.3}>
+            <Button
+              type="text"
+              size="small"
+              icon={<MoreOutlined />}
+              className={`${styles.actionIconBtn} ${styles.menuBtn}`}
+              aria-label={`更多操作：${titleLabel}`}
+              data-testid={`note-menu-${note.id}`}
+            />
+          </Tooltip>
+        </Dropdown>
+      </div>
     </div>
   );
 }

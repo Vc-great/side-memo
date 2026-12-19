@@ -12,20 +12,14 @@
 .header {
   flex-shrink: 0;
   width: 100%;
+  min-height: 44px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 10px 12px;
+  padding: 6px 12px;
   background-color: var(--sm-surface);
   border-bottom: 1px solid var(--sm-border);
-  min-width: 0;
-}
-
-.headerLeft {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   min-width: 0;
 }
 
@@ -43,13 +37,48 @@
   white-space: nowrap;
 }
 
-.mobileBackBtn {
+.iconBtn {
   flex-shrink: 0;
+  width: 32px !important;
+  min-width: 32px !important;
+  height: 32px !important;
+  padding: 0 !important;
+  border-radius: 6px !important;
+  color: var(--sm-text-muted) !important;
+  font-size: 16px !important;
+  transition:
+    color 0.14s ease,
+    background-color 0.14s ease;
 }
 
-/* On narrow screens (< 480px) in editor pane, keep header clean with Back + Settings only */
-@media (max-width: 479px) {
-  .header[data-mobile-pane='editor'] .brand {
+.iconBtn :global(.anticon) {
+  font-size: 16px;
+}
+
+.iconBtn:hover {
+  color: var(--sm-accent) !important;
+  background-color: var(--sm-accent-soft) !important;
+}
+
+.iconBtn:focus-visible {
+  outline: 2px solid var(--sm-accent) !important;
+  outline-offset: -1px;
+}
+
+.iconBtnSuccess,
+.iconBtnSuccess:hover {
+  color: #389e0d !important;
+  background-color: rgba(56, 158, 13, 0.1) !important;
+}
+
+.mobileBackBtn {
+  color: var(--sm-text) !important;
+}
+
+/* On narrow/regular screens (< 768px) in editor mode with an active note,
+   merge navigation into the single compact editorMetaBar instead of stacking two bars. */
+@media (max-width: 767px) {
+  .shell[data-mobile-pane='editor'][data-has-active-note='true'] .header {
     display: none;
   }
 }
@@ -101,26 +130,71 @@
 
 .editorMetaBar {
   flex-shrink: 0;
+  min-height: 44px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 10px 14px;
+  padding: 6px 10px;
+  background-color: var(--sm-surface);
   border-bottom: 1px solid var(--sm-border);
   min-width: 0;
 }
 
-.metaTags {
+.editorNavLeft {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex-wrap: wrap;
+  flex: 1;
   min-width: 0;
 }
 
-.metaTag {
-  margin: 0 !important;
+.folderBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background-color: var(--sm-bg);
+  border: 1px solid var(--sm-border);
+  color: var(--sm-text-muted);
   font-size: var(--sm-font-size-secondary);
+  line-height: 1.4;
+}
+
+.folderBadgeIcon {
+  flex-shrink: 0;
+  font-size: 13px;
+  color: var(--sm-accent);
+}
+
+.folderBadgeText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pinBadge {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background-color: var(--sm-accent-soft);
+  color: var(--sm-accent);
+  font-size: 13px;
+}
+
+.editorNavActions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
 }
 
 .saveErrorWrap {
@@ -260,11 +334,11 @@
 /* Regular viewport: 480px–767px */
 @media (min-width: 480px) {
   .header {
-    padding: 10px 16px;
+    padding: 6px 16px;
   }
 
   .editorMetaBar {
-    padding: 10px 20px;
+    padding: 6px 16px;
   }
 
   .editorScrollBody {
@@ -279,7 +353,7 @@
 /* Wide viewport: 768px and above (tested up to 1600px) */
 @media (min-width: 768px) {
   .header {
-    padding: 10px 20px;
+    padding: 6px 18px;
   }
 
   .mobileBackBtn {
@@ -288,7 +362,7 @@
 
   .workspace {
     display: grid;
-    grid-template-columns: clamp(260px, 28vw, 300px) minmax(0, 1fr);
+    grid-template-columns: clamp(272px, 27vw, 310px) minmax(0, 1fr);
   }
 
   .workspace[data-mobile-pane='tree'] .editorPane,
@@ -301,14 +375,14 @@
   }
 
   .editorMetaBar {
-    padding: 10px 24px;
+    padding: 6px 20px;
   }
 
   .editorScrollBody {
-    padding: 20px 28px 28px;
+    padding: 18px 26px 28px;
   }
 
   .footer {
-    padding: 6px 20px;
+    padding: 6px 18px;
   }
 }

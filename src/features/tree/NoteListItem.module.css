@@ -1,19 +1,23 @@
 .row {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   min-width: 0;
+  min-height: 32px;
   border-radius: 6px;
-  padding: 2px 4px;
-  transition: background-color 0.15s ease;
+  padding: 1px 4px;
+  transition:
+    background-color 0.14s ease,
+    box-shadow 0.14s ease;
 }
 
 .row:hover {
-  background-color: #f0f3f9;
+  background-color: #eff3f9;
 }
 
 .rowActive {
   background-color: var(--sm-accent-soft);
+  box-shadow: inset 3px 0 0 var(--sm-accent);
 }
 
 .rowActive:hover {
@@ -21,7 +25,16 @@
 }
 
 .indented {
-  padding-left: 24px;
+  margin-left: 14px;
+  padding-left: 8px;
+  border-left: 1px solid var(--sm-border);
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.indented.rowActive {
+  border-left-color: var(--sm-accent);
+  box-shadow: inset 2px 0 0 var(--sm-accent);
 }
 
 .selectBtn {
@@ -32,7 +45,7 @@
   gap: 6px;
   border: none;
   background: transparent;
-  padding: 5px 6px;
+  padding: 4px 5px;
   margin: 0;
   text-align: left;
   cursor: pointer;
@@ -92,11 +105,57 @@
   background-color: #ff4d4f;
 }
 
-.menuBtn {
+.rowActions {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  flex-shrink: 0;
+}
+
+.actionIconBtn {
   flex-shrink: 0;
   width: 28px !important;
   min-width: 28px !important;
   height: 28px !important;
   padding: 0 !important;
-  color: var(--sm-text-muted);
+  border-radius: 6px !important;
+  color: var(--sm-text-muted) !important;
+  font-size: 16px !important;
+  opacity: 0.72;
+  transition:
+    opacity 0.14s ease,
+    color 0.14s ease,
+    background-color 0.14s ease;
+}
+
+.actionIconBtn :global(.anticon) {
+  font-size: 16px;
+}
+
+.row:hover .actionIconBtn,
+.row:focus-within .actionIconBtn,
+.rowActive .actionIconBtn,
+.actionIconBtn:focus-visible {
+  opacity: 1;
+}
+
+.actionIconBtn:hover {
+  color: var(--sm-accent) !important;
+  background-color: rgba(47, 84, 235, 0.1) !important;
+}
+
+.actionIconBtn:focus-visible {
+  outline: 2px solid var(--sm-accent) !important;
+  outline-offset: -1px;
+}
+
+.actionIconBtnSuccess,
+.actionIconBtnSuccess:hover {
+  opacity: 1;
+  color: #389e0d !important;
+  background-color: rgba(56, 158, 13, 0.1) !important;
+}
+
+.menuBtn {
+  opacity: 0.62;
 }

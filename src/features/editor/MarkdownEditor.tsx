@@ -20,11 +20,15 @@ import '@milkdown/crepe/theme/common/toolbar.css';
 import '@milkdown/crepe/theme/common/table.css';
 import '@milkdown/crepe/theme/frame.css';
 import { Button } from 'antd';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type RefObject } from 'react';
 import { ZH_CN_CREPE_LOCALE } from './crepeLocale';
 import { CURATED_LANGUAGES } from './curatedLanguages';
 import { openSafeExternalLink } from './linkSecurity';
 import styles from './MarkdownEditor.module.css';
+
+export interface MarkdownEditorHandle {
+  getLatestMarkdown: () => string;
+}
 
 export interface MarkdownEditorProps {
   noteId: string;
@@ -33,6 +37,7 @@ export interface MarkdownEditorProps {
   onChange: (markdown: string) => void;
   onExitSourceMode?: () => void;
   onCopyMarkdown?: () => void;
+  editorHandleRef?: RefObject<MarkdownEditorHandle | null>;
 }
 
 type CrepeListenerApi = Parameters<Parameters<CrepeBuilder['on']>[0]>[0];
@@ -53,6 +58,7 @@ export function MarkdownEditor({
   onChange,
   onExitSourceMode,
   onCopyMarkdown,
+  editorHandleRef,
 }: MarkdownEditorProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const crepeRef = useRef<CrepeBuilder | null>(null);
@@ -62,6 +68,7 @@ export function MarkdownEditor({
   const latestValueRef = useRef(value);
   const lastSyncedMarkdownRef = useRef(value);
   const onChangeRef = useRef(onChange);
+  const sourceModeRef = useRef(sourceMode);
 
   const isComposingRef = useRef(false);
   const skippedDuringCompositionRef = useRef(false);
@@ -74,6 +81,35 @@ export function MarkdownEditor({
   useEffect(() => {
     onChangeRef.current = onChange;
   }, [onChange]);
+
+  useEffect(() => {
+    sourceModeRef.current = sourceMode;
+  }, [sourceMode]);
+
+  useEffect(() => {
+    if (!editorHandleRef) {
+      return;
+    }
+    editorHandleRef.current = {
+      getLatestMarkdown: () => {
+        if (sourceModeRef.current) {
+          return latestValueRef.current;
+        }
+        const crepe = crepeRef.current;
+        if (crepe) {
+          try {
+            return crepe.getMarkdown();
+          } catch {
+            return latestValueRef.current;
+          }
+        }
+        return latestValueRef.current;
+      },
+    };
+    return () => {
+      editorHandleRef.current = null;
+    };
+  }, [editorHandleRef]);
 
   // Mount Milkdown Crepe once per note instance (keyed by noteId from parent).
   useEffect(() => {

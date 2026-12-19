@@ -12,7 +12,16 @@ import { sideMemoTheme } from '@/styles/theme';
 
 function renderSidepanelApp() {
   return render(
-    <ConfigProvider locale={zhCN} theme={sideMemoTheme}>
+    <ConfigProvider
+      locale={zhCN}
+      theme={{
+        ...sideMemoTheme,
+        token: {
+          ...sideMemoTheme.token,
+          motion: false,
+        },
+      }}
+    >
       <AntdApp>
         <SidepanelApp />
       </AntdApp>
@@ -21,7 +30,13 @@ function renderSidepanelApp() {
 }
 
 async function findVisibleMenuItem(label: string) {
-  return screen.findByRole('menuitem', { name: new RegExp(label) });
+  return waitFor(() => {
+    const items = screen
+      .getAllByRole('menuitem', { name: new RegExp(label) })
+      .filter((el) => el.closest('.ant-dropdown-hidden') === null);
+    expect(items.length).toBeGreaterThan(0);
+    return items[items.length - 1]!;
+  });
 }
 
 async function clickVisibleMenuItem(label: string) {
@@ -45,20 +60,31 @@ describe('Side Panel Notes Workspace', () => {
     vi.restoreAllMocks();
   });
 
-  it('removes Phase 1 probe card and renders a clean two-level notes workspace', async () => {
+  it('removes Phase 1 probe card and renders compact icon-first two-level notes workspace (R01, R07)', async () => {
     renderSidepanelApp();
 
     expect(await screen.findByTestId('tree-empty-state')).toBeInTheDocument();
     expect(screen.getByTestId('workspace-main')).toBeInTheDocument();
     expect(screen.queryByTestId('workspace-foundation-card')).not.toBeInTheDocument();
     expect(screen.queryByText('工作区基础')).not.toBeInTheDocument();
-    expect(screen.getByTestId('open-options-btn')).toBeInTheDocument();
+
+    // High-frequency toolbar actions are icon-only with accessible aria-labels.
+    const optionsBtn = screen.getByTestId('open-options-btn');
+    const newNoteBtn = screen.getByTestId('new-note-btn');
+    const newFolderBtn = screen.getByTestId('new-folder-btn');
+    const trashBtn = screen.getByTestId('trash-toggle-btn');
+
+    expect(optionsBtn).toHaveAttribute('aria-label', '设置');
+    expect(optionsBtn.textContent?.trim()).toBe('');
+    expect(newNoteBtn).toHaveAttribute('aria-label', '新建笔记');
+    expect(newNoteBtn.textContent?.trim()).toBe('');
+    expect(newFolderBtn).toHaveAttribute('aria-label', '新建文件夹');
+    expect(newFolderBtn.textContent?.trim()).toBe('');
+    expect(trashBtn).toHaveAttribute('aria-label', '回收站');
     expect(screen.getByTestId('global-search-input')).toBeInTheDocument();
-    expect(screen.getByTestId('new-folder-btn')).toBeInTheDocument();
-    expect(screen.getByTestId('new-note-btn')).toBeInTheDocument();
   });
 
-  it('creates a folder without nested subfolder option, creates a note, edits and autosaves', async () => {
+  it('creates a folder without nested subfolder option, uses direct folder quick-new-note icon (R02), edits and autosaves', async () => {
     const user = userEvent.setup();
     renderSidepanelApp();
 
@@ -78,15 +104,31 @@ describe('Side Panel Notes Workspace', () => {
     const createdFolder = folders[0]!;
     expect(createdFolder.name).toBe('产品灵感');
 
+    // No redundant group section titles ("文件夹" / "根目录笔记") in unified compact tree (R07).
+    expect(screen.queryByText('根目录笔记')).not.toBeInTheDocument();
+
     // Open folder menu and verify strictly NO "新建子目录" option exists.
     await user.click(screen.getByTestId(`folder-menu-${createdFolder.id}`));
-    expect(await findVisibleMenuItem('在此目录新建笔记')).toBeInTheDocument();
     expect(await findVisibleMenuItem('重命名')).toBeInTheDocument();
     expect(await findVisibleMenuItem('删除目录')).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: /新建子/ })).not.toBeInTheDocument();
 
-    // Create note inside the folder from menu.
-    await clickVisibleMenuItem('在此目录新建笔记');
+    // Collapse folder first, then click the direct folder-row quick-new-note icon (R02) without opening any menu!
+    await user.click(screen.getByTestId(`folder-toggle-${createdFolder.id}`));
+    expect(screen.getByTestId(`folder-toggle-${createdFolder.id}`)).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+
+    const quickNewNoteBtn = screen.getByTestId(`folder-new-note-${createdFolder.id}`);
+    expect(quickNewNoteBtn).toHaveAttribute('aria-label', '在此目录新建笔记：产品灵感');
+    await user.click(quickNewNoteBtn);
+
+    // Folder auto-expands and enters edit mode for the new note inside the folder.
+    expect(screen.getByTestId(`folder-toggle-${createdFolder.id}`)).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
 
     const titleInput = await screen.findByTestId('note-title-input');
     const wysiwygHost = await screen.findByTestId('wysiwyg-editor-host', {}, { timeout: 5000 });
@@ -266,5 +308,128 @@ describe('Side Panel Notes Workspace', () => {
     });
 
     expect(screen.getByTestId(`note-item-${childNote.id}`)).toBeInTheDocument();
+  });
+
+  it('R03: supports one-click copy from tree, editor bar, and search results without switching active note or appending title', async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    const folder = await folderRepository.create({ name: '知识库' });
+    const activeNote = await noteRepository.create({
+      folderId: folder.id,
+      title: '当前正在编辑的笔记',
+      content: '旧正文内容',
+    });
+    const otherNote = await noteRepository.create({
+      folderId: null,
+      title: '另一篇根目录笔记',
+      content: '## 仅正文\n\n- 不应附加标题',
+    });
+
+    renderSidepanelApp();
+
+    await screen.findByTestId('wysiwyg-editor-host', {}, { timeout: 5000 });
+    await user.click(screen.getByTestId(`folder-toggle-${folder.id}`));
+
+    // Select activeNote and type an unsaved draft in source mode.
+    await user.click(
+      within(screen.getByTestId(`note-item-${activeNote.id}`)).getByText('当前正在编辑的笔记'),
+    );
+    await user.click(screen.getByTestId('note-more-menu-btn'));
+    await clickVisibleMenuItem('查看 Markdown 源码');
+
+    const textarea = await screen.findByTestId('markdown-source-textarea');
+    fireEvent.change(textarea, { target: { value: '# 最新草稿正文\n\n尚未落盘的最新文本' } });
+
+    // 1. Editor top bar fixed-visible copy icon copies latest unsaved draft (without title).
+    const editorCopyBtn = screen.getByTestId('editor-copy-btn');
+    await user.click(editorCopyBtn);
+    await waitFor(() => {
+      expect(writeText).toHaveBeenLastCalledWith('# 最新草稿正文\n\n尚未落盘的最新文本');
+      expect(editorCopyBtn).toHaveAttribute('data-copied', 'true');
+    });
+
+    // 2. File tree row copy icon on inactive note copies its exact body WITHOUT switching active note!
+    const otherCopyBtn = screen.getByTestId(`note-copy-${otherNote.id}`);
+    await user.click(otherCopyBtn);
+    await waitFor(() => {
+      expect(writeText).toHaveBeenLastCalledWith('## 仅正文\n\n- 不应附加标题');
+      expect(otherCopyBtn).toHaveAttribute('data-copied', 'true');
+    });
+    expect(useWorkspaceStore.getState().activeNoteId).toBe(activeNote.id);
+    expect(screen.getByTestId('note-title-input')).toHaveValue('当前正在编辑的笔记');
+
+    // 3. Search result copy icon copies matched note body WITHOUT switching active note!
+    fireEvent.change(screen.getByTestId('global-search-input'), {
+      target: { value: '不应附加标题' },
+    });
+    const searchCopyBtn = await screen.findByTestId(`search-copy-${otherNote.id}`);
+    await user.click(searchCopyBtn);
+    await waitFor(() => {
+      expect(writeText).toHaveBeenLastCalledWith('## 仅正文\n\n- 不应附加标题');
+      expect(searchCopyBtn).toHaveAttribute('data-copied', 'true');
+    });
+    expect(useWorkspaceStore.getState().activeNoteId).toBe(activeNote.id);
+
+    // 4. Clipboard write failure keeps button un-checked and surfaces error feedback.
+    writeText.mockRejectedValueOnce(new Error('Clipboard blocked'));
+    await user.click(screen.getByTestId(`search-copy-${otherNote.id}`));
+    await waitFor(() => {
+      expect(screen.getByText(/Clipboard blocked/)).toBeInTheDocument();
+    });
+  });
+
+  it('R06: asks for explicit confirmation before deleting a note whose autosave failed', async () => {
+    const user = userEvent.setup();
+    const note = await noteRepository.create({
+      folderId: null,
+      title: '草稿保护笔记',
+      content: '初始正文',
+    });
+
+    renderSidepanelApp();
+
+    await screen.findByTestId('wysiwyg-editor-host', {}, { timeout: 5000 });
+    await user.click(screen.getByTestId('note-more-menu-btn'));
+    await clickVisibleMenuItem('查看 Markdown 源码');
+
+    const textarea = await screen.findByTestId('markdown-source-textarea');
+    const failSpy = vi
+      .spyOn(noteRepository, 'updateContent')
+      .mockRejectedValue(new Error('Storage quota reached'));
+
+    fireEvent.change(textarea, { target: { value: '保存失败的草稿内容' } });
+    await screen.findByTestId('save-error-alert', {}, { timeout: 3000 });
+
+    // Attempting to delete must show confirmation modal instead of silently dropping draft.
+    await user.click(screen.getByTestId(`note-menu-${note.id}`));
+    await clickVisibleMenuItem('删除');
+
+    expect(
+      await screen.findByText('该笔记自动保存失败，继续删除将丢失未保存草稿。是否放弃修改并删除？'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '放弃修改并删除' })).toBeInTheDocument();
+
+    // Cancel preserves note & draft.
+    await user.click(screen.getByRole('button', { name: /取\s*消/ }));
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: '放弃修改并删除' })).not.toBeInTheDocument();
+    });
+    expect(screen.getByTestId(`note-item-${note.id}`)).toBeInTheDocument();
+    expect(textarea).toHaveValue('保存失败的草稿内容');
+
+    // Confirming "放弃修改并删除" completes soft delete.
+    await user.click(screen.getByTestId(`note-menu-${note.id}`));
+    await clickVisibleMenuItem('删除');
+    await user.click(await screen.findByRole('button', { name: '放弃修改并删除' }));
+
+    await waitFor(() => {
+      expect(screen.queryByTestId(`note-item-${note.id}`)).not.toBeInTheDocument();
+    });
+    failSpy.mockRestore();
   });
 });
