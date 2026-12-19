@@ -28,7 +28,7 @@ flowchart TB
 
 ### 技术栈分工
 
-- **构建与打包**：WXT 负责识别 `src/entrypoints/`、自动生成符合 MV3 规范的 `manifest.json`、构建 `.output/chrome-mv3` 以及打包 `.output/side-memo-<version>-chrome.zip`。
+- **构建与打包**：WXT 负责识别 `src/entrypoints/`、自动生成符合 MV3 规范的 `manifest.json`、生成开发构建 `.output/chrome-mv3-dev` 与生产构建 `.output/chrome-mv3`，以及打包 `.output/side-memo-<version>-chrome.zip`。
 - **界面与样式**：React 19 + Ant Design v6（`theme.compactAlgorithm`）+ CSS Modules，确保侧边栏在窄视口（320px）下依然清晰紧凑、无横向滚动。
 - **权限边界**：仅声明 `sidePanel` 与 `storage`，无 `host_permissions`、无 `content_scripts`、无 `tabs` / `scripting` / `contextMenus`。
 

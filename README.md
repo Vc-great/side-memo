@@ -22,7 +22,7 @@ SideMemo 是一个轻量级、本地优先（Local-first）的开源 Chrome 侧�
 
 ## 环境要求
 
-- **Node.js**：`>= 22.12.0`
+- **Node.js**：`^22.18.0 || >=24.0.0`（与 `package.json` 中 `engines.node` 一致，满足 WXT、ESLint 10 与 Vitest 工具链要求）
 - **pnpm**：`>= 10.0.0`（仓库通过 `packageManager` 字段固定为 `pnpm@10.33.0`）
 - **浏览器**：Google Chrome（支持 Manifest V3 Side Panel API，建议 Chrome 116+）
 
@@ -32,26 +32,27 @@ SideMemo 是一个轻量级、本地优先（Local-first）的开源 Chrome 侧�
 # 1. 安装依赖（自动执行 wxt prepare 生成类型）
 pnpm install
 
-# 2. 启动开发服务器（自动构建并监听变更）
+# 2. 启动开发服务器（输出开发构建至 .output/chrome-mv3-dev 并监听变更）
 pnpm dev
 ```
 
 ## 在 Chrome 中加载扩展
 
-1. 执行生产构建（或保持 `pnpm dev` 运行）：
-   ```bash
-   pnpm build
-   ```
+1. 选择对应的构建模式：
+   - **生产构建**（推荐用于验收与常规使用）：执行 `pnpm build`，产物输出至 `.output/chrome-mv3`。
+   - **开发构建**（用于本地调试与热更新）：保持 `pnpm dev` 运行，产物输出至 `.output/chrome-mv3-dev`。
 2. 在 Chrome 地址栏打开 `chrome://extensions/`。
 3. 开启右上角的 **开发者模式（Developer mode）**。
-4. 点击 **加载已解压的扩展程序（Load unpacked）**，选择项目根目录下的 `.output/chrome-mv3` 文件夹。
+4. 点击 **加载已解压的扩展程序（Load unpacked）**，按第 1 步选择的模式加载对应目录：
+   - 生产构建选择 `.output/chrome-mv3`；
+   - 开发构建选择 `.output/chrome-mv3-dev`。
 5. 将 **SideMemo** 固定到工具栏，点击扩展图标即可打开 Chrome 侧边栏；在扩展详情中点击 **扩展程序选项** 可打开独立 Options 页面。
 
 ## 常用命令
 
 | 命令                | 说明                                                                             |
 | ------------------- | -------------------------------------------------------------------------------- |
-| `pnpm dev`          | 启动 WXT 开发模式                                                                |
+| `pnpm dev`          | 启动 WXT 开发模式（输出开发构建至 `.output/chrome-mv3-dev`）                     |
 | `pnpm build`        | 构建生产版本至 `.output/chrome-mv3`                                              |
 | `pnpm zip`          | 打包 Chrome 扩展 ZIP 至 `.output/side-memo-<version>-chrome.zip`                 |
 | `pnpm lint`         | 运行 ESLint 代码规范检查                                                         |
