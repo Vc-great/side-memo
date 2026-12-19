@@ -1,24 +1,32 @@
 .shell {
+  height: 100vh;
   min-height: 100vh;
   width: 100%;
+  max-width: 100%;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
   background-color: var(--sm-bg);
 }
 
 .header {
-  position: sticky;
-  top: 0;
-  z-index: 10;
+  flex-shrink: 0;
   width: 100%;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   padding: 10px 12px;
   background-color: var(--sm-surface);
   border-bottom: 1px solid var(--sm-border);
+  min-width: 0;
+}
+
+.headerLeft {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 
 .brand {
@@ -28,7 +36,81 @@
   min-width: 0;
 }
 
-.titleGroup {
+.brandTitle {
+  margin: 0 !important;
+  font-size: var(--sm-font-size-page-title) !important;
+  line-height: 1.3 !important;
+  white-space: nowrap;
+}
+
+.mobileBackBtn {
+  flex-shrink: 0;
+}
+
+/* On narrow screens (< 480px) in editor pane, keep header clean with Back + Settings only */
+@media (max-width: 479px) {
+  .header[data-mobile-pane='editor'] .brand {
+    display: none;
+  }
+}
+
+.initErrorBanner {
+  flex-shrink: 0;
+  padding: 8px 12px 0;
+}
+
+.workspace {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.sidebarPane {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+  overflow: hidden;
+}
+
+.editorPane {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+  background-color: var(--sm-surface);
+  overflow: hidden;
+}
+
+/* Single-pane toggle below 768px without unmounting either pane */
+.workspace[data-mobile-pane='tree'] .editorPane {
+  display: none;
+}
+
+.workspace[data-mobile-pane='editor'] .sidebarPane {
+  display: none;
+}
+
+.editorMetaBar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--sm-border);
+  min-width: 0;
+}
+
+.metaTags {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -36,78 +118,197 @@
   min-width: 0;
 }
 
-.brandTitle {
+.metaTag {
   margin: 0 !important;
-  line-height: 1.3 !important;
+  font-size: var(--sm-font-size-secondary);
 }
 
-.content {
+.saveErrorWrap {
+  flex-shrink: 0;
+  padding: 10px 14px 0;
+}
+
+.editorScrollBody {
   flex: 1;
-  width: 100%;
-  padding: 12px;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-content: start;
-  align-items: stretch;
-  gap: 12px;
+  min-height: 0;
   min-width: 0;
-}
-
-.card {
-  width: 100%;
-  height: 100%;
-  min-width: 0;
-}
-
-.secondaryParagraph {
-  margin-bottom: 0 !important;
-  font-size: var(--sm-font-size-secondary);
-}
-
-.secondaryText {
-  font-size: var(--sm-font-size-secondary);
-}
-
-.tagRow {
+  overflow-y: auto;
+  overflow-x: hidden;
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  flex-direction: column;
+  padding: 14px 16px 20px;
+}
+
+.titleInput {
+  width: 100%;
+  border: none;
+  border-bottom: 1px solid var(--sm-border);
+  outline: none;
+  padding: 4px 0 10px;
+  margin: 0 0 12px;
+  background-color: transparent;
+  color: var(--sm-text);
+  font-size: var(--sm-font-size-page-title);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.titleInput:focus {
+  border-bottom-color: var(--sm-accent);
+}
+
+.titleInput::placeholder {
+  color: #9aa4b2;
+  font-weight: 500;
+}
+
+.editorHost {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.editorLoading {
+  flex: 1;
+  min-height: 200px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: var(--sm-font-size-secondary);
+  color: var(--sm-text-muted);
+}
+
+.emptyEditor {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 32px 16px;
+  text-align: center;
+}
+
+.emptyTitle {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--sm-text);
+}
+
+.emptyDesc {
+  margin: 0;
+  font-size: var(--sm-font-size-secondary);
+  color: var(--sm-text-muted);
 }
 
 .footer {
-  padding: 8px 12px 14px;
-  text-align: center;
+  flex-shrink: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 12px;
+  background-color: var(--sm-surface);
+  border-top: 1px solid var(--sm-border);
+  font-size: var(--sm-font-size-secondary);
+  color: var(--sm-text-muted);
+  min-width: 0;
+}
+
+.footerStatus {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.statusSaved {
+  color: #389e0d;
+}
+
+.statusDirty {
+  color: #d48806;
+}
+
+.statusSaving {
+  color: var(--sm-accent);
+}
+
+.statusError {
+  color: #cf1322;
+}
+
+.footerRetryBtn {
+  height: auto !important;
+  padding: 0 4px !important;
+  font-size: var(--sm-font-size-secondary) !important;
+}
+
+.footerStats {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
 }
 
 /* Regular viewport: 480px–767px */
 @media (min-width: 480px) {
   .header {
-    padding: 12px 16px;
+    padding: 10px 16px;
   }
 
-  .content {
-    padding: 16px;
-    gap: 16px;
+  .editorMetaBar {
+    padding: 10px 20px;
+  }
+
+  .editorScrollBody {
+    padding: 16px 22px 24px;
   }
 
   .footer {
-    padding: 10px 16px 16px;
+    padding: 6px 16px;
   }
 }
 
-/* Wide viewport: 768px and above */
+/* Wide viewport: 768px and above (tested up to 1600px) */
 @media (min-width: 768px) {
   .header {
-    padding: 12px 24px;
+    padding: 10px 20px;
   }
 
-  .content {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    padding: 20px 24px;
-    gap: 20px;
+  .mobileBackBtn {
+    display: none !important;
+  }
+
+  .workspace {
+    display: grid;
+    grid-template-columns: clamp(260px, 28vw, 300px) minmax(0, 1fr);
+  }
+
+  .workspace[data-mobile-pane='tree'] .editorPane,
+  .workspace[data-mobile-pane='editor'] .sidebarPane {
+    display: flex;
+  }
+
+  .sidebarPane {
+    border-right: 1px solid var(--sm-border);
+  }
+
+  .editorMetaBar {
+    padding: 10px 24px;
+  }
+
+  .editorScrollBody {
+    padding: 20px 28px 28px;
   }
 
   .footer {
-    padding: 12px 24px 20px;
+    padding: 6px 20px;
   }
 }

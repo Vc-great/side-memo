@@ -1,0 +1,221 @@
+.editorRoot {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+}
+
+.wysiwygHost {
+  flex: 1;
+  min-height: 260px;
+  min-width: 0;
+  width: 100%;
+  position: relative;
+}
+
+.wysiwygHostHidden {
+  display: none;
+}
+
+.wysiwygHost :global(.milkdown) {
+  --crepe-color-background: var(--sm-surface, #ffffff);
+  --crepe-color-on-background: var(--sm-text, #161b26);
+  --crepe-color-surface: var(--sm-bg, #f6f8fb);
+  --crepe-color-surface-low: #eef1f6;
+  --crepe-color-on-surface: var(--sm-text, #161b26);
+  --crepe-color-on-surface-variant: var(--sm-text-muted, #5c667a);
+  --crepe-color-outline: #9aa4b2;
+  --crepe-color-primary: var(--sm-accent, #2f54eb);
+  --crepe-color-secondary: #e2e8f0;
+  --crepe-color-on-secondary: var(--sm-text, #161b26);
+  --crepe-color-hover: #e8edf5;
+  --crepe-color-selected: #dbe4ff;
+  --crepe-color-inline-area: #e5e9f2;
+  --crepe-color-inline-code: #c41d7f;
+  --crepe-base-font-size: 15px;
+  --crepe-font-title:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  --crepe-font-default:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  --crepe-font-code:
+    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New',
+    monospace;
+
+  font-family: var(--crepe-font-default);
+  font-size: var(--crepe-base-font-size);
+  line-height: 1.7;
+  width: 100%;
+  max-width: 100%;
+  min-height: 260px;
+}
+
+/* Override Crepe's default 120px desktop horizontal padding for side panel widths */
+.wysiwygHost :global(.milkdown) :global(.ProseMirror) {
+  padding: 10px 4px 28px;
+  min-height: 240px;
+  font-size: var(--crepe-base-font-size);
+  line-height: 1.7;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.wysiwygHost :global(.milkdown) :global(.ProseMirror) p {
+  font-size: 1em;
+  line-height: 1.7;
+  padding: 3px 0;
+}
+
+.wysiwygHost :global(.milkdown) :global(.ProseMirror) h1,
+.wysiwygHost :global(.milkdown) :global(.ProseMirror) h2,
+.wysiwygHost :global(.milkdown) :global(.ProseMirror) h3,
+.wysiwygHost :global(.milkdown) :global(.ProseMirror) h4,
+.wysiwygHost :global(.milkdown) :global(.ProseMirror) h5,
+.wysiwygHost :global(.milkdown) :global(.ProseMirror) h6 {
+  font-family: var(--crepe-font-title);
+  font-weight: 600;
+  line-height: 1.35;
+  margin-top: 1em;
+  margin-bottom: 0.35em;
+}
+
+.wysiwygHost :global(.milkdown) :global(.ProseMirror) h1 {
+  font-size: 1.5em;
+}
+
+.wysiwygHost :global(.milkdown) :global(.ProseMirror) h2 {
+  font-size: 1.3em;
+}
+
+.wysiwygHost :global(.milkdown) :global(.ProseMirror) h3 {
+  font-size: 1.15em;
+}
+
+.wysiwygHost :global(.milkdown) :global(.ProseMirror) h4 {
+  font-size: 1.05em;
+}
+
+.wysiwygHost :global(.milkdown) :global(.ProseMirror) h5 {
+  font-size: 1em;
+}
+
+.wysiwygHost :global(.milkdown) :global(.ProseMirror) h6 {
+  font-size: 0.95em;
+}
+
+.wysiwygHost :global(.milkdown) :global(.ProseMirror) blockquote {
+  padding-left: 16px;
+}
+
+/* Keep floating selection toolbar on a single compact row even at 320px */
+.wysiwygHost :global(.milkdown) :global(.milkdown-toolbar) {
+  flex-wrap: nowrap;
+  max-width: calc(100vw - 16px);
+}
+
+.wysiwygHost :global(.milkdown) :global(.milkdown-toolbar) :global(.toolbar-item) {
+  width: 28px;
+  height: 28px;
+  margin: 4px;
+  padding: 3px;
+}
+
+.wysiwygHost :global(.milkdown) :global(.milkdown-toolbar) :global(.toolbar-item) svg {
+  width: 20px;
+  height: 20px;
+}
+
+.wysiwygHost :global(.milkdown) :global(.milkdown-toolbar) :global(.divider) {
+  height: 20px;
+  margin: 8px 4px;
+}
+
+/* Prevent wide tables and code blocks from introducing horizontal page overflow */
+.wysiwygHost :global(.milkdown) :global(.milkdown-table-block) {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.wysiwygHost :global(.milkdown) :global(.milkdown-code-block) {
+  max-width: 100%;
+  overflow: hidden;
+  padding: 8px 12px 14px;
+  border-radius: 6px;
+}
+
+.wysiwygHost :global(.milkdown) :global(.milkdown-code-block) :global(.cm-scroller) {
+  overflow-x: auto;
+}
+
+.wysiwygHost :global(.milkdown) :global(.milkdown-slash-menu) {
+  max-width: calc(100vw - 24px);
+}
+
+/* Source mode layout */
+.sourceContainer {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+  gap: 10px;
+}
+
+.sourceHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 10px;
+  background-color: var(--sm-bg, #f6f8fb);
+  border: 1px solid var(--sm-border, #e5e9f2);
+  border-radius: 6px;
+}
+
+.sourceTitle {
+  font-size: var(--sm-font-size-secondary, 13px);
+  font-weight: 600;
+  color: var(--sm-text-muted, #5c667a);
+}
+
+.sourceActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sourceTextarea {
+  width: 100%;
+  flex: 1;
+  min-height: 300px;
+  padding: 12px;
+  margin: 0;
+  border: 1px solid var(--sm-border, #e5e9f2);
+  border-radius: 6px;
+  background-color: var(--sm-bg, #f6f8fb);
+  color: var(--sm-text, #161b26);
+  font-size: 15px;
+  line-height: 1.7;
+  font-family:
+    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New',
+    monospace;
+  resize: none;
+  outline: none;
+}
+
+.sourceTextarea:focus {
+  border-color: var(--sm-accent, #2f54eb);
+  background-color: var(--sm-surface, #ffffff);
+}
+
+@media (min-width: 480px) {
+  .wysiwygHost :global(.milkdown) :global(.ProseMirror) {
+    padding: 14px 8px 36px;
+  }
+}
