@@ -1,0 +1,262 @@
+import { CrepeBuilder } from '@milkdown/crepe/builder';
+import { blockEdit } from '@milkdown/crepe/feature/block-edit';
+import { codeMirror } from '@milkdown/crepe/feature/code-mirror';
+import { cursor } from '@milkdown/crepe/feature/cursor';
+import { linkTooltip } from '@milkdown/crepe/feature/link-tooltip';
+import { listItem } from '@milkdown/crepe/feature/list-item';
+import { placeholder } from '@milkdown/crepe/feature/placeholder';
+import { table } from '@milkdown/crepe/feature/table';
+import { toolbar } from '@milkdown/crepe/feature/toolbar';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { StrictMode, useState } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ZH_CN_CREPE_LOCALE } from '@/features/editor/crepeLocale';
+import { CURATED_LANGUAGES } from '@/features/editor/curatedLanguages';
+import { MarkdownEditor } from '@/features/editor/MarkdownEditor';
+
+function ControlledEditorHarness({
+  initialValue,
+  initialSourceMode = false,
+  onChangeSpy,
+  onCopySpy,
+}: {
+  initialValue: string;
+  initialSourceMode?: boolean;
+  onChangeSpy?: (markdown: string) => void;
+  onCopySpy?: () => void;
+}) {
+  const [value, setValue] = useState(initialValue);
+  const [sourceMode, setSourceMode] = useState(initialSourceMode);
+
+  return (
+    <div>
+      <button
+        type="button"
+        data-testid="toggle-source-btn"
+        onClick={() => setSourceMode((prev) => !prev)}
+      >
+        切换模式
+      </button>
+      <MarkdownEditor
+        noteId="note-test-1"
+        value={value}
+        sourceMode={sourceMode}
+        onChange={(next) => {
+          setValue(next);
+          onChangeSpy?.(next);
+        }}
+        onExitSourceMode={() => setSourceMode(false)}
+        onCopyMarkdown={onCopySpy}
+      />
+    </div>
+  );
+}
+
+describe('MarkdownEditor (Milkdown Crepe)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('mounts cleanly under React 19 StrictMode without duplicate instances or spurious onChange', async () => {
+    const onChange = vi.fn();
+
+    render(
+      <StrictMode>
+        <MarkdownEditor
+          noteId="strict-note"
+          value={'# 标题\n\n**加粗内容**与普通段落'}
+          sourceMode={false}
+          onChange={onChange}
+        />
+      </StrictMode>,
+    );
+
+    const host = screen.getByTestId('wysiwyg-editor-host');
+
+    await waitFor(
+      () => {
+        const editors = host.querySelectorAll('.ProseMirror');
+        expect(editors).toHaveLength(1);
+        expect(editors[0]?.textContent).toContain('标题');
+        expect(editors[0]?.textContent).toContain('加粗内容');
+      },
+      { timeout: 5000 },
+    );
+
+    expect(host.querySelector('h1')).toHaveTextContent('标题');
+    expect(host.querySelector('strong')).toHaveTextContent('加粗内容');
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('preserves rich GFM structures and raw Markdown syntax roundtrip with preserveSource: true', async () => {
+    const richMarkdown = [
+      '# 一级标题',
+      '',
+      '包含 **粗体**、*斜体*、`行内代码` 和 [[wikilink]] 语法。',
+      '',
+      '- 无序列表项',
+      '',
+      '- [ ] 未完成任务',
+      '- [x] 已完成任务',
+      '',
+      '```ts',
+      'const greeting: string = "hello";',
+      '```',
+      '',
+      '| 名称 | 状态 |',
+      '| --- | --- |',
+      '| SideMemo | 离线优先 |',
+      '',
+      '<!-- keep-raw-comment -->',
+      '',
+      '<details><summary>展开详情</summary>隐藏内容</details>',
+    ].join('\n');
+
+    const root = document.createElement('div');
+    document.body.appendChild(root);
+
+    const crepe = new CrepeBuilder({
+      root,
+      defaultValue: richMarkdown,
+      preserveSource: true,
+      locale: ZH_CN_CREPE_LOCALE,
+    })
+      .addFeature(cursor)
+      .addFeature(listItem)
+      .addFeature(linkTooltip)
+      .addFeature(blockEdit)
+      .addFeature(placeholder)
+      .addFeature(toolbar)
+      .addFeature(codeMirror, { languages: CURATED_LANGUAGES })
+      .addFeature(table);
+
+    try {
+      await crepe.create();
+
+      const proseMirror = root.querySelector('.ProseMirror');
+      expect(proseMirror).not.toBeNull();
+      expect(proseMirror?.querySelector('h1')).toHaveTextContent('一级标题');
+      expect(proseMirror?.querySelector('strong')).toHaveTextContent('粗体');
+      expect(proseMirror?.querySelector('table')).not.toBeNull();
+      expect(root.querySelector('.milkdown-code-block')).not.toBeNull();
+
+      const roundtrip = crepe.getMarkdown();
+      expect(roundtrip).toContain('# 一级标题');
+      expect(roundtrip).toContain('**粗体**');
+      expect(roundtrip).toContain('[[wikilink]]');
+      expect(roundtrip).toContain('- [ ] 未完成任务');
+      expect(roundtrip).toContain('- [x] 已完成任务');
+      expect(roundtrip).toContain('```ts');
+      expect(roundtrip).toContain('| 名称 | 状态 |');
+      expect(roundtrip).toContain('<!-- keep-raw-comment -->');
+      expect(roundtrip).toContain('<details><summary>展开详情</summary>隐藏内容</details>');
+    } finally {
+      await crepe.destroy();
+      root.remove();
+    }
+  });
+
+  it('switches to sourceMode, edits markdown, copies source, and syncs back to WYSIWYG without update loops', async () => {
+    const user = userEvent.setup();
+    const onChangeSpy = vi.fn();
+    const onCopySpy = vi.fn();
+
+    render(
+      <ControlledEditorHarness
+        initialValue={'# 原始标题\n\n原始正文'}
+        onChangeSpy={onChangeSpy}
+        onCopySpy={onCopySpy}
+      />,
+    );
+
+    const host = screen.getByTestId('wysiwyg-editor-host');
+
+    await waitFor(
+      () => {
+        expect(host.querySelector('h1')).toHaveTextContent('原始标题');
+      },
+      { timeout: 5000 },
+    );
+
+    // Enter source mode.
+    await user.click(screen.getByTestId('toggle-source-btn'));
+
+    expect(screen.getByTestId('source-mode-header')).toHaveTextContent('Markdown 源码模式');
+    const textarea = screen.getByTestId('markdown-source-textarea');
+    expect(textarea).toHaveValue('# 原始标题\n\n原始正文');
+
+    // Click copy source button.
+    await user.click(screen.getByTestId('copy-source-btn'));
+    expect(onCopySpy).toHaveBeenCalledTimes(1);
+
+    // Edit markdown in source textarea.
+    fireEvent.change(textarea, {
+      target: { value: '# 源码更新后的标题\n\n来自源码模式的新段落' },
+    });
+    expect(textarea).toHaveValue('# 源码更新后的标题\n\n来自源码模式的新段落');
+
+    const callsBeforeExit = onChangeSpy.mock.calls.length;
+    expect(callsBeforeExit).toBeGreaterThan(0);
+
+    // Exit source mode via header button.
+    await user.click(screen.getByTestId('exit-source-mode-btn'));
+
+    expect(screen.queryByTestId('markdown-source-textarea')).not.toBeInTheDocument();
+
+    // Verify WYSIWYG reflects the source edits via setMarkdown(..., { addToHistory: false }).
+    await waitFor(
+      () => {
+        expect(host.querySelector('h1')).toHaveTextContent('源码更新后的标题');
+        expect(host.querySelector('.ProseMirror')?.textContent).toContain('来自源码模式的新段落');
+      },
+      { timeout: 3000 },
+    );
+
+    // Returning to WYSIWYG must not trigger a feedback loop of extra onChange calls.
+    expect(onChangeSpy.mock.calls.length).toBe(callsBeforeExit);
+  });
+
+  it('intercepts anchor clicks in WYSIWYG host and only opens safe external protocols', async () => {
+    const openSpy = vi.spyOn(window, 'open').mockReturnValue(null);
+
+    render(
+      <MarkdownEditor
+        noteId="link-note"
+        value={'访问 [安全外链](https://example.com/docs) 测试'}
+        sourceMode={false}
+        onChange={() => {}}
+      />,
+    );
+
+    const host = screen.getByTestId('wysiwyg-editor-host');
+
+    const safeAnchor = await waitFor(
+      () => {
+        const link = host.querySelector('a[href="https://example.com/docs"]');
+        expect(link).not.toBeNull();
+        return link!;
+      },
+      { timeout: 5000 },
+    );
+
+    fireEvent.click(safeAnchor);
+    expect(openSpy).toHaveBeenCalledWith(
+      'https://example.com/docs',
+      '_blank',
+      'noopener,noreferrer',
+    );
+
+    // Inject an unsafe link node inside the mounted editor container to verify runtime guard.
+    openSpy.mockClear();
+    const mountChild = host.firstElementChild;
+    expect(mountChild).not.toBeNull();
+    const unsafeAnchor = document.createElement('a');
+    unsafeAnchor.setAttribute('href', 'javascript:alert(1)');
+    unsafeAnchor.textContent = '危险链接';
+    mountChild?.appendChild(unsafeAnchor);
+
+    fireEvent.click(unsafeAnchor);
+    expect(openSpy).not.toHaveBeenCalled();
+  });
+});

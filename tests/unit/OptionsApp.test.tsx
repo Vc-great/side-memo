@@ -5,6 +5,8 @@ import zhCN from 'antd/locale/zh_CN';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import OptionsApp from '@/entrypoints/options/App';
+import { folderRepository } from '@/repositories/folderRepository';
+import { noteRepository } from '@/repositories/noteRepository';
 import { storageProbeRepository } from '@/repositories/storageProbeRepository';
 import { sideMemoTheme } from '@/styles/theme';
 
@@ -27,6 +29,44 @@ describe('Options App', () => {
     vi.restoreAllMocks();
   });
 
+  it('renders backup card, extension summary, and storage diagnostics with live counts', async () => {
+    const folder = await folderRepository.create({ name: '研发记录' });
+    await noteRepository.create({
+      title: '架构笔记',
+      content: '本地优先',
+      folderId: folder.id,
+    });
+    const trashed = await noteRepository.create({ title: '待清理' });
+    await noteRepository.softDelete(trashed.id);
+
+    renderOptionsApp();
+
+    expect(screen.getByRole('heading', { name: 'SideMemo 设置' })).toBeInTheDocument();
+    expect(screen.getByTestId('options-subtitle')).toHaveTextContent(
+      '本地数据管理、备份恢复与存储诊断',
+    );
+    expect(screen.getByTestId('options-backup-card')).toBeInTheDocument();
+    expect(screen.getByTestId('backup-export-btn')).toBeInTheDocument();
+    expect(screen.getByTestId('backup-import-btn')).toBeInTheDocument();
+
+    expect(screen.getByTestId('options-summary-card')).toBeInTheDocument();
+    expect(screen.getByTestId('options-permissions')).toHaveTextContent('sidePanel');
+    expect(screen.getByTestId('options-permissions')).toHaveTextContent('storage');
+
+    expect(screen.getByTestId('options-diagnostics-card')).toBeInTheDocument();
+    expect(screen.getByTestId('options-schema-version')).toHaveTextContent('v1');
+
+    await waitFor(() => {
+      expect(screen.getByTestId('options-notes-stats')).toHaveTextContent(
+        '活跃目录 1 · 活跃笔记 1 · 回收站笔记 1',
+      );
+      expect(screen.getByTestId('options-probe-count')).toHaveTextContent('0');
+      expect(screen.getByTestId('options-probe-empty')).toHaveTextContent(
+        '当前暂无已存储的验证记录。',
+      );
+    });
+  });
+
   it('displays an error alert when initial storage read fails and recovers on refresh', async () => {
     const user = userEvent.setup();
     const readSpy = vi
@@ -38,7 +78,7 @@ describe('Options App', () => {
     expect(screen.getByRole('heading', { name: 'SideMemo 设置' })).toBeInTheDocument();
 
     const initialAlert = await screen.findByTestId('options-probe-error');
-    expect(initialAlert).toHaveTextContent('读取共享存储探针状态失败');
+    expect(initialAlert).toHaveTextContent('读取存储诊断状态失败');
     expect(initialAlert).toHaveTextContent('Storage quota unavailable');
 
     readSpy.mockRestore();
@@ -70,7 +110,7 @@ describe('Options App', () => {
     await user.click(screen.getByTestId('options-refresh-probe-btn'));
 
     const refreshAlert = await screen.findByTestId('options-probe-error');
-    expect(refreshAlert).toHaveTextContent('读取共享存储探针状态失败');
+    expect(refreshAlert).toHaveTextContent('读取存储诊断状态失败');
     expect(refreshAlert).toHaveTextContent('Manual refresh failed');
   });
 });

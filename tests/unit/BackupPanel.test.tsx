@@ -1,0 +1,289 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { App as AntdApp, ConfigProvider } from 'antd';
+import zhCN from 'antd/locale/zh_CN';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { BackupPanel } from '@/features/backup/BackupPanel';
+import { folderRepository } from '@/repositories/folderRepository';
+import { noteRepository } from '@/repositories/noteRepository';
+import { storageProbeRepository } from '@/repositories/storageProbeRepository';
+import { SCHEMA_VERSION, type BackupPayload } from '@/schemas/notes';
+import { sideMemoTheme } from '@/styles/theme';
+
+function renderBackupPanel(onDataChanged?: () => void) {
+  return render(
+    <ConfigProvider locale={zhCN} theme={sideMemoTheme}>
+      <AntdApp>
+        <BackupPanel onDataChanged={onDataChanged} />
+      </AntdApp>
+    </ConfigProvider>,
+  );
+}
+
+function createJsonFile(content: string, name = 'backup.json'): File {
+  return new File([content], name, { type: 'application/json' });
+}
+
+describe('BackupPanel', () => {
+  beforeEach(() => {
+    fakeBrowser.reset();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('displays local stats and exports a valid JSON backup file', async () => {
+    const user = userEvent.setup();
+    const folder = await folderRepository.create({ name: '工作目录' });
+    await noteRepository.create({
+      title: '周报',
+      content: '# 本周进展',
+      folderId: folder.id,
+    });
+    const trashed = await noteRepository.create({
+      title: '废弃草稿',
+      content: '已软删除',
+    });
+    await noteRepository.softDelete(trashed.id);
+
+    let exportedBlob: Blob | null = null;
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((obj) => {
+      exportedBlob = obj as Blob;
+      return 'blob:sidememo-export';
+    });
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+    renderBackupPanel();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('backup-stat-folders')).toHaveTextContent('1');
+      expect(screen.getByTestId('backup-stat-notes')).toHaveTextContent('1');
+      expect(screen.getByTestId('backup-stat-trash')).toHaveTextContent('1');
+      expect(screen.getByTestId('backup-stat-schema')).toHaveTextContent(`v${SCHEMA_VERSION}`);
+    });
+
+    await user.click(screen.getByTestId('backup-export-btn'));
+
+    const successAlert = await screen.findByTestId('backup-success-alert');
+    expect(successAlert).toHaveTextContent('JSON 备份已导出');
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    expect(revokeSpy).toHaveBeenCalledWith('blob:sidememo-export');
+    expect(exportedBlob).not.toBeNull();
+  });
+
+  it('rejects malformed JSON with a clear Chinese error alert and does not touch existing data', async () => {
+    const user = userEvent.setup();
+    const existingNote = await noteRepository.create({
+      title: '本地重要笔记',
+      content: '绝不能被损坏文件覆盖',
+    });
+
+    renderBackupPanel();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('backup-stat-notes')).toHaveTextContent('1');
+    });
+
+    const input = screen.getByTestId('backup-file-input') as HTMLInputElement;
+    await user.upload(input, createJsonFile('{ invalid json !!!', 'broken.json'));
+
+    const errorAlert = await screen.findByTestId('backup-error-alert');
+    expect(errorAlert).toHaveTextContent('备份文件校验未通过');
+    expect(errorAlert).toHaveTextContent('不是有效的 JSON');
+    expect(screen.queryByTestId('backup-import-confirm-modal')).not.toBeInTheDocument();
+
+    const persisted = await noteRepository.getById(existingNote.id);
+    expect(persisted?.title).toBe('本地重要笔记');
+    expect(persisted?.content).toBe('绝不能被损坏文件覆盖');
+  });
+
+  it('opens confirmation modal with preview and orphan warning, and merges notes by default', async () => {
+    const user = userEvent.setup();
+    const onDataChanged = vi.fn();
+
+    const existingLocalNote = await noteRepository.create({
+      title: '本地原有笔记',
+      content: '保持存在',
+    });
+
+    const now = '2026-12-19T13:00:00.000Z';
+    const incomingFolderId = crypto.randomUUID();
+    const incomingNoteId = crypto.randomUUID();
+    const orphanNoteId = crypto.randomUUID();
+    const trashedNoteId = crypto.randomUUID();
+
+    const payload: BackupPayload = {
+      app: 'SideMemo',
+      schemaVersion: 1,
+      exportedAt: now,
+      folders: [
+        {
+          id: incomingFolderId,
+          name: '导入目录',
+          sortOrder: 0,
+          createdAt: now,
+          updatedAt: now,
+          deletedAt: null,
+        },
+      ],
+      notes: [
+        {
+          id: incomingNoteId,
+          folderId: incomingFolderId,
+          title: '导入的活跃笔记',
+          content: '内容 A',
+          pinned: false,
+          createdAt: now,
+          updatedAt: now,
+          revision: 1,
+          deletedAt: null,
+        },
+        {
+          id: orphanNoteId,
+          folderId: crypto.randomUUID(),
+          title: '孤立目录笔记',
+          content: '原目录丢失',
+          pinned: false,
+          createdAt: now,
+          updatedAt: now,
+          revision: 1,
+          deletedAt: null,
+        },
+        {
+          id: trashedNoteId,
+          folderId: null,
+          title: '备份中的回收站笔记',
+          content: '已删除',
+          pinned: false,
+          createdAt: now,
+          updatedAt: now,
+          revision: 1,
+          deletedAt: now,
+        },
+      ],
+    };
+
+    renderBackupPanel(onDataChanged);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('backup-stat-notes')).toHaveTextContent('1');
+    });
+
+    const input = screen.getByTestId('backup-file-input') as HTMLInputElement;
+    await user.upload(input, createJsonFile(JSON.stringify(payload), 'merge-backup.json'));
+
+    const modal = await screen.findByTestId('backup-import-confirm-modal');
+    expect(modal).toHaveTextContent('merge-backup.json');
+    expect(modal).toHaveTextContent('活跃目录数');
+    expect(modal).toHaveTextContent('活跃笔记数');
+    expect(modal).toHaveTextContent('回收站笔记数');
+    expect(within(modal).getByTestId('backup-orphan-warning')).toHaveTextContent('根目录');
+    expect(within(modal).queryByTestId('backup-replace-warning')).not.toBeInTheDocument();
+
+    // 默认选中 merge 模式，点击确认
+    await user.click(within(modal).getByTestId('backup-confirm-import-btn'));
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('backup-import-confirm-modal')).not.toBeInTheDocument();
+      expect(screen.getByTestId('backup-success-alert')).toHaveTextContent('合并导入已完成');
+      expect(screen.getByTestId('backup-stat-folders')).toHaveTextContent('1');
+      expect(screen.getByTestId('backup-stat-notes')).toHaveTextContent('3');
+      expect(screen.getByTestId('backup-stat-trash')).toHaveTextContent('1');
+    });
+
+    expect(onDataChanged).toHaveBeenCalledTimes(1);
+    await expect(noteRepository.getById(existingLocalNote.id)).resolves.toMatchObject({
+      title: '本地原有笔记',
+    });
+    await expect(noteRepository.getById(orphanNoteId)).resolves.toMatchObject({
+      title: '孤立目录笔记',
+      folderId: null,
+    });
+  });
+
+  it('shows warning in replace mode and replaces notes without touching unrelated namespaces', async () => {
+    const user = userEvent.setup();
+    const onDataChanged = vi.fn();
+
+    await storageProbeRepository.create('probe-must-survive');
+    await fakeBrowser.storage.local.set({ 'external:custom:flag': 'keep-me' });
+
+    const oldFolder = await folderRepository.create({ name: '旧目录' });
+    const oldNote = await noteRepository.create({
+      title: '将被替换的旧笔记',
+      folderId: oldFolder.id,
+    });
+
+    const now = '2026-12-19T14:00:00.000Z';
+    const newFolderId = crypto.randomUUID();
+    const newNoteId = crypto.randomUUID();
+
+    const payload: BackupPayload = {
+      app: 'SideMemo',
+      schemaVersion: 1,
+      exportedAt: now,
+      folders: [
+        {
+          id: newFolderId,
+          name: '全新备份目录',
+          sortOrder: 0,
+          createdAt: now,
+          updatedAt: now,
+          deletedAt: null,
+        },
+      ],
+      notes: [
+        {
+          id: newNoteId,
+          folderId: newFolderId,
+          title: '全新备份笔记',
+          content: '# 覆盖完成',
+          pinned: true,
+          createdAt: now,
+          updatedAt: now,
+          revision: 3,
+          deletedAt: null,
+        },
+      ],
+    };
+
+    renderBackupPanel(onDataChanged);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('backup-stat-notes')).toHaveTextContent('1');
+    });
+
+    const input = screen.getByTestId('backup-file-input') as HTMLInputElement;
+    await user.upload(input, createJsonFile(JSON.stringify(payload), 'replace-backup.json'));
+
+    const modal = await screen.findByTestId('backup-import-confirm-modal');
+    await user.click(within(modal).getByTestId('backup-mode-replace'));
+
+    const warningAlert = await within(modal).findByTestId('backup-replace-warning');
+    expect(warningAlert).toHaveTextContent('覆盖导入将替换现有本地目录与笔记');
+
+    await user.click(within(modal).getByTestId('backup-confirm-import-btn'));
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('backup-import-confirm-modal')).not.toBeInTheDocument();
+      expect(screen.getByTestId('backup-success-alert')).toHaveTextContent('覆盖导入已完成');
+      expect(screen.getByTestId('backup-stat-folders')).toHaveTextContent('1');
+      expect(screen.getByTestId('backup-stat-notes')).toHaveTextContent('1');
+      expect(screen.getByTestId('backup-stat-trash')).toHaveTextContent('0');
+    });
+
+    expect(onDataChanged).toHaveBeenCalledTimes(1);
+    await expect(noteRepository.getById(oldNote.id)).resolves.toBeNull();
+    await expect(noteRepository.getById(newNoteId)).resolves.toMatchObject({
+      title: '全新备份笔记',
+    });
+
+    const probe = await storageProbeRepository.read();
+    expect(probe?.value).toBe('probe-must-survive');
+    const external = await fakeBrowser.storage.local.get('external:custom:flag');
+    expect(external['external:custom:flag']).toBe('keep-me');
+  });
+});
