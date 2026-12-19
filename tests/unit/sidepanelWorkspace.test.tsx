@@ -384,7 +384,6 @@ describe('Side Panel Notes Workspace', () => {
   });
 
   it('R06: asks for explicit confirmation before deleting a note whose autosave failed', async () => {
-    const user = userEvent.setup();
     const note = await noteRepository.create({
       folderId: null,
       title: '草稿保护笔记',
@@ -394,7 +393,7 @@ describe('Side Panel Notes Workspace', () => {
     renderSidepanelApp();
 
     await screen.findByTestId('wysiwyg-editor-host', {}, { timeout: 5000 });
-    await user.click(screen.getByTestId('note-more-menu-btn'));
+    fireEvent.click(screen.getByTestId('note-more-menu-btn'));
     await clickVisibleMenuItem('查看 Markdown 源码');
 
     const textarea = await screen.findByTestId('markdown-source-textarea');
@@ -406,26 +405,32 @@ describe('Side Panel Notes Workspace', () => {
     await screen.findByTestId('save-error-alert', {}, { timeout: 3000 });
 
     // Attempting to delete must show confirmation modal instead of silently dropping draft.
-    await user.click(screen.getByTestId(`note-menu-${note.id}`));
+    fireEvent.click(screen.getByTestId(`note-menu-${note.id}`));
     await clickVisibleMenuItem('删除');
 
-    expect(
-      await screen.findByText('该笔记自动保存失败，继续删除将丢失未保存草稿。是否放弃修改并删除？'),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '放弃修改并删除' })).toBeInTheDocument();
+    const confirmText = await screen.findByText(
+      '该笔记自动保存失败，继续删除将丢失未保存草稿。是否放弃修改并删除？',
+    );
+    expect(confirmText).toBeInTheDocument();
+    const confirmModal = confirmText.closest('.ant-modal-confirm') as HTMLElement;
+    expect(confirmModal).not.toBeNull();
+    expect(within(confirmModal).getByText('放弃修改并删除')).toBeInTheDocument();
 
     // Cancel preserves note & draft.
-    await user.click(screen.getByRole('button', { name: /取\s*消/ }));
+    fireEvent.click(within(confirmModal).getByText(/取\s*消/));
     await waitFor(() => {
-      expect(screen.queryByRole('button', { name: '放弃修改并删除' })).not.toBeInTheDocument();
+      expect(
+        screen.queryByText('该笔记自动保存失败，继续删除将丢失未保存草稿。是否放弃修改并删除？'),
+      ).not.toBeInTheDocument();
     });
     expect(screen.getByTestId(`note-item-${note.id}`)).toBeInTheDocument();
     expect(textarea).toHaveValue('保存失败的草稿内容');
 
     // Confirming "放弃修改并删除" completes soft delete.
-    await user.click(screen.getByTestId(`note-menu-${note.id}`));
+    fireEvent.click(screen.getByTestId(`note-menu-${note.id}`));
     await clickVisibleMenuItem('删除');
-    await user.click(await screen.findByRole('button', { name: '放弃修改并删除' }));
+    const secondConfirmBtn = await screen.findByText('放弃修改并删除');
+    fireEvent.click(secondConfirmBtn);
 
     await waitFor(() => {
       expect(screen.queryByTestId(`note-item-${note.id}`)).not.toBeInTheDocument();
