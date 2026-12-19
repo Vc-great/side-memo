@@ -1,114 +1,156 @@
-# SideMemo 系统架构说明（Phase 1）
+# SideMemo 系统架构说明（Phase 2A）
 
-本文档说明 SideMemo 在 Phase 1 阶段建立的基础架构、扩展入口职责、本地存储访问边界、跨入口通信原则以及 Manifest V3 Service Worker 的生命周期约束。
+本文档说明 SideMemo 在 Phase 2A 阶段的系统架构、Chrome Manifest V3 入口职责、笔记工作区状态与自动保存链路、Milkdown Crepe 编辑器集成边界、本地存储与备份模型，以及面向 Phase 2B 多设备同步的前置数据结构设计。
 
 ---
 
 ## 1. 整体架构概览
 
-SideMemo 是一个基于 **WXT + React + TypeScript** 的 Chrome Manifest V3 扩展。架构遵循单仓库、按职责分层的轻量设计，核心由三个浏览器扩展运行上下文（Side Panel、Options、Background Service Worker）和统一的本地存储边界组成：
+SideMemo 是基于 **WXT + React 19 + TypeScript（strict）** 构建的 Chrome Manifest V3 本地优先（Local-first）笔记扩展。系统由三个标准 MV3 运行上下文（Side Panel、Options、Background Service Worker）与统一的分层业务架构组成：
 
 ```mermaid
 flowchart TB
   subgraph Chrome["Chrome Browser (Manifest V3)"]
     Toolbar["Chrome Toolbar Action Icon"]
-    SP["Side Panel UI\n(src/entrypoints/sidepanel)"]
-    OPT["Options Page\n(src/entrypoints/options)"]
+    subgraph SP["Side Panel Workspace (src/entrypoints/sidepanel)"]
+      Tree["FileTreePanel / TrashPanel\n(二级目录树与全局搜索)"]
+      Editor["Lazy MarkdownEditor\n(Milkdown CrepeBuilder)"]
+      Store["Zustand workspaceStore\n(状态 / 草稿 / 视图控制)"]
+      Autosave["autosaveCoordinator\n(450ms 防抖 + 单笔记串行队列)"]
+    end
+    OPT["Options Page\n(BackupPanel + 只读存储诊断)"]
     BG["Background Service Worker\n(src/entrypoints/background.ts)"]
+    subgraph DataLayer["Persistence & Validation Layer"]
+      Repos["Repositories\n(folder / note / prefs / backup / probe)"]
+      Schemas["Zod v4 Schemas\n(src/schemas/notes.ts)"]
+      Client["StorageClient\n(严格命名空间前缀守卫)"]
+    end
     STORAGE[("chrome.storage.local\nLocal-first Persistence")]
   end
 
   Toolbar -- "openPanelOnActionClick: true" --> SP
-  SP -- "runtime.sendMessage (typed)" --> BG
-  SP -- "StorageClient / Repository" --> STORAGE
-  OPT -- "StorageClient / Repository" --> STORAGE
-  BG -- "StorageClient / Repository" --> STORAGE
+  Tree <--> Store
+  Editor <--> Store
+  Store --> Autosave
+  Autosave --> Repos
+  Store --> Repos
+  OPT --> Repos
+  BG --> Repos
+  Repos --> Schemas
+  Repos --> Client
+  Client --> STORAGE
   SP -. "runtime.openOptionsPage()" .-> OPT
 ```
 
 ### 技术栈分工
 
-- **构建与打包**：WXT 负责识别 `src/entrypoints/`、自动生成符合 MV3 规范的 `manifest.json`、生成开发构建 `.output/chrome-mv3-dev` 与生产构建 `.output/chrome-mv3`，以及打包 `.output/side-memo-<version>-chrome.zip`。
-- **界面与样式**：React 19 + Ant Design v6（默认主题算法 `theme.defaultAlgorithm` + `zh_CN` 语言包，统一字号与 32px 控件高度）+ CSS Modules（CSS Grid / Flexbox / Media Queries），实时适配 `320–479px`、`480–767px`、`768px+` 断点，全宽度无横向滚动。
-- **权限边界**：仅声明 `sidePanel` 与 `storage`，无 `host_permissions`、无 `content_scripts`、无 `tabs` / `scripting` / `contextMenus`。
+- **构建与打包**：WXT 管理 `src/entrypoints/` 入口识别、自动生成 MV3 `manifest.json`，输出开发构建 `.output/chrome-mv3-dev`、生产构建 `.output/chrome-mv3` 与安装包 `.output/side-memo-<version>-chrome.zip`。
+- **状态与校验**：Zustand v5（`src/stores/workspaceStore.ts`）管理工作区状态与内存草稿；Zod v4（`src/schemas/notes.ts`）作为所有持久化实体与备份信封的单一运行时校验契约。
+- **界面与样式**：React 19 + Ant Design v6（默认主题算法 `theme.defaultAlgorithm` + `zh_CN` 简体中文）+ CSS Modules（原生 CSS Grid / Flexbox / Media Queries）。统一视觉规范为 UI 正文 `14px`、编辑器正文 `15–16px`（`--crepe-base-font-size: 15px`）、辅助文字 `13px`、卡片标题 `15–16px`、页面标题 `18px`、默认控件高度 `32px`。
+- **权限边界**：严格保持最小权限——仅声明 `sidePanel` 与 `storage`，无 `host_permissions`、无 `content_scripts`、无 `tabs` / `scripting` / `contextMenus`。
 
 ---
 
 ## 2. 扩展入口职责划分
 
-### 2.1 Side Panel (`src/entrypoints/sidepanel/`)
+### 2.1 Side Panel 工作区 (`src/entrypoints/sidepanel/`)
 
-- **定位**：SideMemo 的主工作区入口，绑定到 Manifest 的 `side_panel.default_path: "sidepanel.html"`。
-- **职责**：
-  - 展示默认简体中文、字号清晰且可随侧边栏拖动实时适配的响应式工作区界面。
-  - 主内容区移除固定 `max-width: 720px` 限制，基于 CSS Grid 与 Media Queries 在 `320–479px`（窄屏单列）、`480–767px`（常规单列）与 `768px+`（宽屏双列）间平滑切换。
-  - 在 Phase 1 中负责呈现初始化状态、验证统一主题字号/组件尺寸与响应式布局、提供本地存储 CRUD 技术验证面板，并通过 `browser.runtime.openOptionsPage()` 跳转到设置页（无需 `tabs` 权限）。
-  - 在 Phase 2+ 中承载笔记列表与 Markdown 编辑体验。
+- **定位**：SideMemo 的主笔记工作区（`side_panel.default_path: "sidepanel.html"`）。Phase 1 的 `StorageProbeCard` 已从侧边栏主界面彻底退役，工作区完全聚焦日常笔记流。
+- **核心数据流**：
+  1. `App.tsx` 启动时触发 `workspaceStore.initialize()`，从 `folderRepository`、`noteRepository`、`workspacePrefsRepository` 并行加载活跃目录、活跃笔记、回收站笔记与上次展开/选中偏好。
+  2. 用户在标题输入框或 `MarkdownEditor` 中编辑时，变更先写入 `workspaceStore.drafts[noteId]`（保持即时响应），同时调度 `autosaveCoordinator.scheduleSave(noteId, snapshot)`。
+  3. `autosaveCoordinator` 采用 **450ms 防抖** 与 **单笔记粒度 Promise 串行写入队列**，避免并发 I/O 乱序覆写；在切换笔记、切换源码/所见即所得视图、移动/置顶/删除笔记，以及页面触发 `visibilitychange`（隐藏）或 `pagehide` 时强制 `flush`。
+  4. 若 `chrome.storage.local` 写入失败，内存草稿严格保留，底部状态栏与顶部错误提示展示具体失败原因并提供一键重试（`retrySaveActiveNote`）。
+- **实时响应式架构（320–1600px）**：
+  - 断点划分：`320–479px`（窄屏单栏切换）、`480–767px`（常规单栏切换）、`768px+`（宽屏左右双栏，主内容区无 `max-width: 720px` 限制，实测扩展至 `1600px`）。
+  - **禁止跨断点卸载编辑器**：文件树面板（`sidebarPane`）与编辑器面板（`editorPane`）始终位于稳定的 DOM 树中，通过 CSS Media Queries 与 `data-mobile-pane` 属性控制单双栏切换；`< 480px` 进入编辑态时隐藏顶栏品牌 Logo，仅保留 `← 返回列表` 与 `设置` 按钮，避免窄屏顶栏拥挤。
 
-### 2.2 Background Service Worker (`src/entrypoints/background.ts`)
+### 2.2 Options 独立设置页 (`src/entrypoints/options/`)
+
+- **定位**：独立标签页运行的设置与数据管理中心（`options_ui.open_in_tab: true`，保留 `max-width: 840px` 居中阅读宽度）。
+- **核心职责**：
+  - **本地数据备份与恢复（`BackupPanel`）**：调用 `backupRepository.exportBackup()` 生成带时间戳的本地 JSON 备份下载；导入时经由 `parseAndValidateBackup` 做严格 Zod v4 校验、重复 ID 检查与孤儿 `folderId` 归一化，向用户展示活跃目录/活跃笔记/回收站笔记预览计数后，再由用户显式确认执行“合并导入（默认）”或“覆盖导入（需二次确认）”。
+  - **扩展运行摘要与只读存储诊断**：展示 Manifest 版本、最小权限清单、本地隐私声明、`SCHEMA_VERSION`、业务数据计数（活跃目录/活跃笔记/回收站笔记）以及隔离的 Phase 1 探针命名空间只读状态。
+  - **零编辑器预加载**：通过 `React.lazy` 隔离编辑器依赖，`options.html` 产物不预加载任何 Milkdown/CodeMirror chunk。
+
+### 2.3 Background Service Worker (`src/entrypoints/background.ts`)
 
 - **定位**：Manifest V3 后台事件驱动脚本（`background.service_worker: "background.js"`）。
 - **职责**：
-  - 初始化并维护侧边栏打开策略：`browser.sidePanel.setPanelBehavior({ openPanelOnActionClick: true })`。
-  - 监听扩展安装/更新事件（`browser.runtime.onInstalled`）。
-  - 响应来自前端入口的轻量类型化消息（Phase 1 包括 `PING_BACKGROUND` 健康检查与 `READ_STORAGE_PROBE` 持久化核验）。
-- **边界**：不渲染 UI，不持有业务内存缓存，不主动发起外部网络请求。
-
-### 2.3 Options Page (`src/entrypoints/options/`)
-
-- **定位**：独立标签页运行的扩展设置入口（通过 `<meta name="manifest.open_in_tab" content="true" />` 生成 `options_ui.open_in_tab: true`）。
-- **职责**：
-  - 复用与 Side Panel 一致的 Ant Design 默认主题、字号体系与简体中文语言包（`zh_CN`、`lang="zh-CN"`），并保留适合独立标签页阅读的最大内容宽度（`max-width: 840px`）。
-  - 在 Phase 1 中展示扩展运行摘要（Manifest 版本、最小权限清单）与共享 Chrome Storage 验证状态，用于证明 Side Panel 与 Options 共享同一持久化层。
-  - 在 Phase 2+ 中承载偏好设置、本地数据导出/导入、备份与可选同步配置。
+  - 启动与 `onInstalled` 时配置 `browser.sidePanel.setPanelBehavior({ openPanelOnActionClick: true })`。
+  - 响应强类型轻量消息（`PING_BACKGROUND` 与 `READ_STORAGE_PROBE`）。
+- **生命周期约束**：所有监听器在 `defineBackground` 顶层同步注册；异步消息处理器同步返回 `true` 并通过 `sendResponse` 回调返回；严禁持有需要跨休眠持久化的内存业务状态，不采用任何 hack 保活。
 
 ---
 
-## 2.4 UI 基础规范（Phase 1 收尾确立）
+## 3. 二级文件树与严格 Schema 边界
 
-- **统一字体与控件尺寸**：在 `src/styles/theme.ts` 与 `src/styles/global.css` 统一维护视觉 Token——正文 `14px`、辅助文字 `13px`、卡片标题 `15–16px`、页面标题 `18px`，按钮与输入框默认高度 `32px`；避免在 CSS Module 中散落更小字号。
-- **中文界面**：默认简体中文界面，配合 Ant Design `zh_CN` locale 与 HTML `lang="zh-CN"`，保留 `SideMemo` 品牌名与必要的英文技术标识，不提前引入 i18n 框架。
-- **响应式断点**：`320–479px`（窄屏）、`480–767px`（常规）、`768px` 及以上（宽屏），统一通过原生 CSS Grid / Flexbox / Media Queries 实现，不引入额外响应式框架。
+SideMemo 采用**严格二级文件树模型**，兼顾窄侧边栏可读性与清晰的信息层级：
 
----
-
-## 3. 本地存储方案
-
-### 3.1 存储选型
-
-Phase 1 使用 Chrome 原生 `chrome.storage.local`（经由 `wxt/browser` 的 `browser.storage.local` 封装），原因如下：
-
-- 相比 `localStorage`，`chrome.storage.local` 异步非阻塞，且在 **Background Service Worker、Side Panel、Options 三个上下文间天然共享**。
-- 数据持久化存储在本地浏览器配置文件中，不受页面关闭或 Service Worker 休眠影响。
-- 无需服务端依赖，完全契合 Local-first 原则。
-
-### 3.2 存储访问边界与命名空间
-
-所有存储读写统一经过 `src/repositories/storageClient.ts` 定义的 `StorageClient` 接口：
-
-- `get<T>(key)` / `set<T>(key, value)` / `remove(keys)`
-- `getByPrefix(prefix)` / `clearByPrefix(prefix)`
-
-Phase 1 技术验证使用独立隔离的仓储 `src/repositories/storageProbeRepository.ts`，键名严格限定在命名空间前缀 `sidememo:phase1:probe:` 下：
-
-- 写入、更新、读取、删除均仅操作该前缀下的键。
-- 清理操作 `clearNamespace()` 仅删除以 `sidememo:phase1:probe:` 开头的键，不会影响未来任何正式业务命名空间（例如 Phase 2 规划的 `sidememo:v1:notes:*`）。
+- **第一级（根目录）**：包含一级文件夹（`Folder`）与根目录平铺笔记（`Note.folderId === null`）。
+- **第二级（文件夹内）**：仅允许存放笔记（`Note.folderId === Folder.id`）。
+- **强 Schema 边界（无 `parentId`）**：
+  - `FolderSchema` 使用 Zod `z.strictObject`，**明确不含 `parentId` 字段**；任何携带 `parentId` 或未声明字段的记录在校验与备份导入阶段即被拒绝。
+  - 文件夹操作菜单仅提供“在此目录新建笔记”“重命名”“删除目录”，交互层与数据层双重禁止三级及以上嵌套。
+- **关键数据一致性策略**：
+  - **非空目录删除**：默认策略为 `move-to-root`——软删除目录的同时，将其下所有活跃子笔记批量回迁至根目录（`folderId = null`，保持各笔记 UUID 不变、递增 `revision`）；也支持用户显式选择 `move-to-trash` 将目录内笔记一并移入回收站。
+  - **回收站防孤儿恢复**：恢复软删除笔记时若原所属目录已删除或不存在，`noteRepository.restore` 自动将 `folderId` 回退为 `null`（根目录），杜绝不可见孤儿记录。
+  - **全局实时搜索**：`FileTreePanel` 实时过滤全部活跃笔记，同时匹配 `title` 与 `content`，结果列表明确标注所属目录名（根目录或具体文件夹名）并展示正文命中摘要。
 
 ---
 
-## 4. 跨入口通信的设计原则
+## 4. Milkdown Crepe 编辑器集成架构
 
-1. **存储即单一事实源（Storage as Source of Truth）**：Side Panel、Options 与 Background 通过 `chrome.storage.local` 共享持久化数据，跨页状态同步优先依赖存储与 `storage.onChanged`（后续按需接入），而非在 Background 中维护内存状态机。
-2. **强类型消息协议**：所有跨入口消息定义在 `src/types/messages.ts`，前端通过 `src/services/runtimeBridge.ts` 发送请求，禁止在组件中散落未类型化的 `sendMessage` 调用。
-3. **单向请求-响应语义**：Background 仅处理明确的指令并返回结构化结果（`{ ok: true, ... } | { ok: false, error }`），避免隐式全局事件广播导致的调试困难。
+编辑器封装于 `src/features/editor/MarkdownEditor.tsx`，通过 `React.lazy(() => import('@/features/editor/MarkdownEditor'))` 在 Side Panel 中按需懒加载：
+
+1. **按需组合 `CrepeBuilder`（8 项特性）**：
+   - 使用 `@milkdown/crepe/builder` 精确启用 `cursor`、`listItem`、`linkTooltip`、`blockEdit`、`placeholder`、`toolbar`、`codeMirror`、`table` 8 项核心特性，避免无用特性冗余。
+   - 配套 `src/features/editor/crepeLocale.ts`（`ZH_CN_CREPE_LOCALE`）提供全中文化的悬浮工具栏、斜杠菜单与代码块交互标签。
+2. **15 种精选按需加载的 CodeMirror 6 语言**：
+   - 在 `src/features/editor/curatedLanguages.ts` 中通过 `LanguageDescription.of({ load: async () => ... })` 仅注册 15 种高频语言（JavaScript、TypeScript、JSX、TSX、JSON、HTML、CSS、Markdown、Python、SQL、YAML、Go、Rust、Java、C/C++），彻底规避全量 `@codemirror/language-data` 导致的扩展包体积膨胀。
+3. **纯 Markdown 单一真相源与 `preserveSource: true`**：
+   - 持久化层仅存储纯 UTF-8 Markdown 字符串，开启 `preserveSource: true` 尽量保留原始 Markdown 写法（如注释、双链文本等）；仅当编辑器内容与上次同步值发生真实差异（dirty）时才触发 `onChange` 与自动保存。
+   - 源码模式（`textarea`）与 WYSIWYG 模式共享同一 `MarkdownEditor` 容器，切换时先 `flush` 当前编辑器缓冲再双向同步，支持“复制源码”与侧边栏单篇 `.md` 文件导出（`src/utils/exportFile.ts`）。
+4. **中文 IME 组合态保护**：
+   - 在编辑器独立挂载节点上捕获 `compositionstart` / `compositionend` 事件，并结合 ProseMirror `editorView.composing` 检查：组合输入期间暂停对外触发 `markdownUpdated` 回调，在 `compositionend` 后的 `queueMicrotask` 中读取最终 Markdown 同步上屏，防止拼音组合过程中的状态回流或重复字符。
+5. **零外部资源与安全外链点击拦截**：
+   - CSS 全部本地打包，通过 `--crepe-font-title` / `--crepe-font-default` / `--crepe-font-code` 覆盖为本地系统字体栈，不加载任何远程字体、图标或 CDN。
+   - 挂载节点拦截所有 `a[href]` 点击事件，经由 `src/features/editor/linkSecurity.ts` 仅放行 `http:`、`https:`、`mailto:` 协议并以 `window.open(url, '_blank', 'noopener,noreferrer')` 打开；严格拦截 `javascript:`、`data:`、`vbscript:`、`file:` 等危险协议。
+6. **稳定实例挂载**：
+   - 父组件仅以 `key={activeNote.id}` 标识编辑器实例（切换笔记才重建，调整侧边栏宽度绝不重建），且 `useEffect` 为每次挂载创建独立子 `mountNode`，确保 React 19 StrictMode 双挂载安全无残留。
 
 ---
 
-## 5. Service Worker 生命周期约束
+## 5. 本地存储模型与 Phase 2B 多设备同步前置设计
 
-Manifest V3 的 Background Service Worker 是**短暂、按需唤醒、随时可能休眠或终止**的执行环境。SideMemo 在 Phase 1 即确立并验证以下约束：
+### 5.1 存储访问边界与命名空间隔离
 
-1. **顶层同步注册监听器**：`browser.runtime.onInstalled`、`browser.runtime.onMessage` 等监听器必须在 `defineBackground` 顶层同步挂载，绝不能放在异步回调内部，否则唤醒后的首条事件可能丢失。
-2. **禁止依赖内存状态**：不能使用模块级变量缓存用户数据或状态；所有需要保留的状态必须写入 `chrome.storage.local`。在 E2E 测试中，我们通过 CDP `ServiceWorker.stopAllWorkers` 主动终止 Service Worker 后重新唤醒，验证持久化数据依然可由重启后的 SW 完整读取。
-3. **显式保持异步消息通道**：在原生 Chrome MV3 `onMessage` 监听器中，处理异步逻辑必须同步返回 `true` 并在 Promise 完成后调用 `sendResponse`，同时捕获所有异常避免未处理的 Promise Rejection。
-4. **避免长驻定时器和无意义保活**：禁止使用 hack 手段强制保持 Service Worker 永不休眠，严格遵守 Chrome MV3 节能模型。
+所有本地持久化读写均经由 `src/repositories/storageClient.ts`（封装 `wxt/browser` 的 `browser.storage.local`），严禁在 UI 中直接操作原始存储 API。
+
+| 键 / 前缀                     | 对应仓储                   | 用途                                               |
+| ----------------------------- | -------------------------- | -------------------------------------------------- |
+| `sidememo:v1:folders:<uuid>`  | `folderRepository`         | 一级文件夹独立记录，修改单个目录不影响其他键       |
+| `sidememo:v1:notes:<uuid>`    | `noteRepository`           | 笔记独立记录，自动保存仅写单键，避免全量写放大     |
+| `sidememo:v1:meta:schema`     | `workspacePrefsRepository` | 存储结构元信息（`schemaVersion: 1`）               |
+| `sidememo:v1:prefs:workspace` | `workspacePrefsRepository` | 目录展开状态（`expandedFolderIds`）与上次打开笔记  |
+| `sidememo:phase1:probe:`      | `storageProbeRepository`   | Phase 1 历史诊断探针命名空间，与正式业务键物理隔离 |
+
+- **严格前缀白名单**：`StorageClient.clearByPrefix` 校验正则 `/^sidememo:[a-z0-9_-]+(?::[a-z0-9_-]+)*:$/`，拒绝根前缀、空串、通配符或非 `sidememo:` 键前缀；覆盖导入仅清理 `sidememo:v1:folders:` 与 `sidememo:v1:notes:`，绝不触碰 `prefs`、`meta` 或 `probe` 数据。
+- **防御性读取**：单条记录若因外部异常损坏，`safeParse` 仅输出 `console.warn` 并跳过损坏项，保证其余数据正常加载。
+
+### 5.2 Phase 2B 多设备云同步就绪性（本次保持 100% 本地离线）
+
+虽然 Phase 2A 严格保持 100% 本地离线、零网络请求，但持久化数据结构已为下一阶段 **Phase 2B（优先评估 GitHub 私有数据仓库作为用户自主掌控的同步后端）** 完成前置设计：
+
+- **稳定全局主键（`UUID`）**：目录重命名、笔记移动或从回收站恢复均不改变 `id`，跨设备合并无主键冲突。
+- **软删除墓碑（`deletedAt`）**：删除目录与笔记默认保留 ISO 8601 删除时间戳，便于后续增量同步传播删除意图，避免已删内容在多端“复活”。
+- **单调修订号（`revision`）与时间戳（`updatedAt`）**：每次持久化变更自动递增 `revision`，天然支持变更检测、合并择优与冲突副本生成（当前合并导入已复用该版本比较逻辑）。
+- **独立实体分键**：本地单实体键与远端单文件/单对象粒度可直接映射，降低增量同步复杂度。
+
+---
+
+## 6. 跨入口通信与安全约束
+
+1. **存储即单一事实源**：Side Panel、Options 与 Background 共享同一 `chrome.storage.local`，无需在 Service Worker 中维护易丢失的内存状态机。
+2. **强类型消息与运行时守卫**：跨入口消息定义在 `src/types/messages.ts`，由 `src/services/runtimeBridge.ts` 统一封装并做运行时结构守卫。
+3. **零远程代码与零遥测**：构建产物中不包含任何远程脚本、外部样式/字体或静默上报请求；自动化 E2E 测试持续监控所有网络请求，拦截任何非 `chrome-extension://`、`data:`、`blob:` 的意外请求。
