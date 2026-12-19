@@ -3,14 +3,14 @@
 SideMemo 是一个轻量级、本地优先（Local-first）的开源 Chrome 侧边栏笔记扩展，基于 Manifest V3 与 WXT 构建。
 
 > **当前阶段：Phase 1（工程初始化与技术验证）**
-> 本阶段仅建立扩展工程骨架、最小权限 Manifest、Ant Design 紧凑主题、Chrome Storage 本地存储边界、自动化测试与 CI 流程，尚未包含正式笔记管理、Markdown 编辑器或同步功能。
+> 本阶段仅建立扩展工程骨架、最小权限 Manifest、统一 Ant Design UI 与响应式布局基础（默认简体中文界面）、Chrome Storage 本地存储边界、自动化测试与 CI 流程，尚未包含正式笔记管理、Markdown 编辑器或同步功能。
 
 ## 技术栈
 
 - **扩展框架**：WXT（官方 React + TypeScript 模板）
 - **扩展规范**：Chrome Manifest V3
 - **前端框架**：React 19 + TypeScript（`strict` 模式）
-- **UI 与样式**：Ant Design v6（Compact 紧凑主题）+ CSS Modules
+- **UI 与样式**：Ant Design v6（默认主题算法 + `zh_CN` 简体中文，统一 14px 正文 / 13px 辅助 / 15–16px 卡片标题 / 18px 页面标题 / 32px 控件高度）+ CSS Modules（CSS Grid / Flexbox / Media Queries，断点 `320–479px` / `480–767px` / `768px+`）
 - **本地存储**：Chrome Storage API（`chrome.storage.local`，经由 Repository 边界访问）
 - **包管理**：pnpm（通过 `pnpm-lock.yaml` 锁定依赖）
 - **代码规范**：ESLint + Prettier
@@ -76,7 +76,7 @@ side-memo/
 │   ├── components/            # 通用 UI 组件（BrandMark、StorageProbeCard）
 │   ├── repositories/          # 本地存储访问边界与 Phase 1 存储验证仓储
 │   ├── services/              # 跨入口 Runtime 消息封装
-│   ├── styles/                # 全局样式与 Ant Design 紧凑主题
+│   ├── styles/                # 全局样式、CSS 变量与统一 Ant Design 主题配置
 │   └── types/                 # 共享 TypeScript 类型定义
 ├── public/icon/               # 扩展 PNG 图标（16/32/48/128）
 ├── tests/

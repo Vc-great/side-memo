@@ -29,7 +29,7 @@ flowchart TB
 ### 技术栈分工
 
 - **构建与打包**：WXT 负责识别 `src/entrypoints/`、自动生成符合 MV3 规范的 `manifest.json`、生成开发构建 `.output/chrome-mv3-dev` 与生产构建 `.output/chrome-mv3`，以及打包 `.output/side-memo-<version>-chrome.zip`。
-- **界面与样式**：React 19 + Ant Design v6（`theme.compactAlgorithm`）+ CSS Modules，确保侧边栏在窄视口（320px）下依然清晰紧凑、无横向滚动。
+- **界面与样式**：React 19 + Ant Design v6（默认主题算法 `theme.defaultAlgorithm` + `zh_CN` 语言包，统一字号与 32px 控件高度）+ CSS Modules（CSS Grid / Flexbox / Media Queries），实时适配 `320–479px`、`480–767px`、`768px+` 断点，全宽度无横向滚动。
 - **权限边界**：仅声明 `sidePanel` 与 `storage`，无 `host_permissions`、无 `content_scripts`、无 `tabs` / `scripting` / `contextMenus`。
 
 ---
@@ -40,8 +40,9 @@ flowchart TB
 
 - **定位**：SideMemo 的主工作区入口，绑定到 Manifest 的 `side_panel.default_path: "sidepanel.html"`。
 - **职责**：
-  - 展示紧凑、低干扰的侧边栏界面。
-  - 在 Phase 1 中负责呈现初始化状态、验证 Ant Design 组件与窄屏布局、提供本地存储 CRUD 技术验证面板，并通过 `browser.runtime.openOptionsPage()` 跳转到设置页（无需 `tabs` 权限）。
+  - 展示默认简体中文、字号清晰且可随侧边栏拖动实时适配的响应式工作区界面。
+  - 主内容区移除固定 `max-width: 720px` 限制，基于 CSS Grid 与 Media Queries 在 `320–479px`（窄屏单列）、`480–767px`（常规单列）与 `768px+`（宽屏双列）间平滑切换。
+  - 在 Phase 1 中负责呈现初始化状态、验证统一主题字号/组件尺寸与响应式布局、提供本地存储 CRUD 技术验证面板，并通过 `browser.runtime.openOptionsPage()` 跳转到设置页（无需 `tabs` 权限）。
   - 在 Phase 2+ 中承载笔记列表与 Markdown 编辑体验。
 
 ### 2.2 Background Service Worker (`src/entrypoints/background.ts`)
@@ -57,8 +58,17 @@ flowchart TB
 
 - **定位**：独立标签页运行的扩展设置入口（通过 `<meta name="manifest.open_in_tab" content="true" />` 生成 `options_ui.open_in_tab: true`）。
 - **职责**：
+  - 复用与 Side Panel 一致的 Ant Design 默认主题、字号体系与简体中文语言包（`zh_CN`、`lang="zh-CN"`），并保留适合独立标签页阅读的最大内容宽度（`max-width: 840px`）。
   - 在 Phase 1 中展示扩展运行摘要（Manifest 版本、最小权限清单）与共享 Chrome Storage 验证状态，用于证明 Side Panel 与 Options 共享同一持久化层。
   - 在 Phase 2+ 中承载偏好设置、本地数据导出/导入、备份与可选同步配置。
+
+---
+
+## 2.4 UI 基础规范（Phase 1 收尾确立）
+
+- **统一字体与控件尺寸**：在 `src/styles/theme.ts` 与 `src/styles/global.css` 统一维护视觉 Token——正文 `14px`、辅助文字 `13px`、卡片标题 `15–16px`、页面标题 `18px`，按钮与输入框默认高度 `32px`；避免在 CSS Module 中散落更小字号。
+- **中文界面**：默认简体中文界面，配合 Ant Design `zh_CN` locale 与 HTML `lang="zh-CN"`，保留 `SideMemo` 品牌名与必要的英文技术标识，不提前引入 i18n 框架。
+- **响应式断点**：`320–479px`（窄屏）、`480–767px`（常规）、`768px` 及以上（宽屏），统一通过原生 CSS Grid / Flexbox / Media Queries 实现，不引入额外响应式框架。
 
 ---
 

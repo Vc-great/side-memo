@@ -9,7 +9,7 @@
 SideMemo 采用单仓库、按职责分层的 WXT + React + TypeScript 架构，源码根目录为 `src/`（对应 `wxt.config.ts` 中的 `srcDir: 'src'`，路径别名 `@/*` 与 `~/*` 指向 `src/*`）：
 
 - `src/entrypoints/background.ts`：MV3 Background Service Worker。负责配置 `sidePanel.setPanelBehavior`、监听扩展生命周期事件与处理跨入口消息。**严禁在内存中保存需要跨休眠持久化的业务状态。**
-- `src/entrypoints/sidepanel/`：侧边栏主界面入口。负责轻量、紧凑的日常交互 UI，适配窄视口（最低 320px）到宽视口。
+- `src/entrypoints/sidepanel/`：侧边栏主界面入口。负责轻量、清晰且具备响应式能力的日常交互 UI，实时适配窄屏（320–479px）、常规（480–767px）到宽屏（768px 及以上，最高验证至 1600px）。
 - `src/entrypoints/options/`：独立设置页面（`open_in_tab: true`）。承载配置、数据管理、诊断与后续备份导入导出能力。
 - `src/components/`：跨页面复用的展示/交互组件，样式统一使用 CSS Modules（`*.module.css`）。
 - `src/repositories/`：本地数据持久化边界。所有对 `chrome.storage` / `browser.storage` 的读写必须通过本层封装，禁止在 UI 组件中散落原始存储调用。
@@ -25,9 +25,12 @@ SideMemo 采用单仓库、按职责分层的 WXT + React + TypeScript 架构，
   - React 组件与对应 CSS Module：`PascalCase`（如 `StorageProbeCard.tsx`、`StorageProbeCard.module.css`）。
   - 工具、仓储、服务、类型文件：`camelCase`（如 `storageClient.ts`、`runtimeBridge.ts`）。
   - WXT 入口目录遵循 WXT 官方约定（`background.ts`、`sidepanel/`、`options/`）。
-- **UI 与样式**：
-  - 使用 Ant Design v6 搭配 `theme.compactAlgorithm`（见 `src/styles/theme.ts`）。
-  - 局部样式一律使用 CSS Modules，不引入全局样式污染，确保任意 320px+ 宽度下不出现横向溢出。
+- **UI、语言与响应式基础规范**：
+  - 使用 Ant Design v6 默认主题算法（`theme.defaultAlgorithm`，不默认启用过度紧凑的 `compactAlgorithm`），统一配置于 `src/styles/theme.ts`，同时作用于 Side Panel 与 Options。
+  - **统一字号与控件尺寸**：正文字体默认 `14px`、辅助文字默认 `13px`、卡片标题 `15–16px`、页面标题 `18px`，按钮与输入框默认高度 `32px`。Theme Token 与 CSS Variables / CSS Modules 保持同步，避免在局部样式中重复设置过小字号。
+  - **默认简体中文界面**：所有用户可见界面默认使用简体中文，入口 HTML 声明 `lang="zh-CN"`，`ConfigProvider` 配置 `antd/locale/zh_CN`；保留 `SideMemo` 品牌名称及必要的英文技术标识（如 `Phase 1`、`Manifest V3`、`Service Worker`、`sidePanel`、`storage` 等）。Phase 1 不引入国际化框架与多语言切换设置。
+  - **响应式布局基础**：使用原生 CSS Grid、Flexbox 与 Media Queries 实现实时宽度适配，不引入额外响应式框架。初始断点为 `320–479px`（窄屏）、`480–767px`（常规）、`768px` 及以上（宽屏）。Side Panel 主内容区域不设 `max-width: 720px` 限制，宽屏下自动扩展并支持多列布局；Options 独立页面保留合理内容最大宽度（`840px`）。
+  - 局部样式一律使用 CSS Modules，不引入全局样式污染，确保任意 320px–1600px 宽度下不出现横向溢出。
 - **格式化与静态检查**：提交前必须确保 `pnpm lint`、`pnpm format:check`、`pnpm typecheck` 全部通过。
 
 ## 3. Chrome Extension（MV3）开发约束
