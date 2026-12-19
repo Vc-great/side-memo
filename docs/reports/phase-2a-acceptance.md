@@ -3,8 +3,8 @@
 - **阶段**：Phase 2A — 笔记核心功能
 - **验收日期**：2026-12-19
 - **开发分支**：`feat/phase-2a-notes`（基于 `main` 提交 `84e4b22`，未直接合并至 `main`）
-- **Pull Request**：待推送分支并创建 PR 后补充链接
-- **GitHub Actions CI 运行记录**：待 PR 提交触发后补充实测 Run 链接与 Artifact 核验结果
+- **Pull Request**：https://github.com/Vc-great/side-memo/pull/2
+- **GitHub Actions CI 运行记录**：https://github.com/Vc-great/side-memo/actions/runs/50500577078（`success`，耗时 `1m54s`，对应代码与测试提交 `66809b9`，双 Artifact 实测上传：`sidememo-chrome-mv3-build` `936,566 bytes`、`sidememo-chrome-mv3-zip` `930,440 bytes`）
 - **本地验证环境**：macOS（Apple Silicon）、Node.js `v24.20.0`、pnpm `10.33.0`、Chrome for Testing（Chromium `1228`）
 
 ---
@@ -74,13 +74,13 @@
 | A13  | 320、400、600、900、1200、1600px 宽度响应式布局正常，包括连续拖动宽度              | **PASS**                                            | E2E Test 6 在 `320 / 400 / 600 / 900 / 1200 / 1600px` 及连续缩放序列 `[320, 400, 600, 900, 1200, 1600, 400, 900]` 实测：全宽度零横向溢出、`lang="zh-CN"`、统一字号（正文 `14px`、编辑器 `15px`、页面标题 `18px`、控件高度 `32px`）、`< 768px` 单栏切换（`< 480px` 编辑态隐藏顶栏品牌区）、`768px+` 左右分栏且编辑区突破 `720px` 随视口自适应扩展；Options 保持 `840px` 上限并附 10 张截图。                                                                                                                               |
 | A14  | 布局切换不会丢失当前笔记内容                                                       | **PASS**                                            | E2E Test 6 在编辑器输入活跃内容后锁定 `.ProseMirror` DOM 引用，连续跨越 `768px` 断点来回缩放视口（`320 → 1600 → 400 → 900px`），断言每个宽度下 `.ProseMirror` DOM 节点引用完全一致（零卸载重建），当前笔记内容零丢失。                                                                                                                                                                                                                                                                                                    |
 | A15  | 无未授权网络请求、无新增 Manifest 权限                                             | **PASS**                                            | `linkSecurity.test.ts`（6 项）、`storageClient.test.ts`（14 项）与 E2E Tests 1–6 全程监控确认：Manifest 权限严格仅为 `["sidePanel", "storage"]`；零外部字体/CDN/遥测/未授权网络请求；点击 `https://example.com` 在安全新标签页打开且不跳离扩展页，`javascript:` 危险链接被拦截。                                                                                                                                                                                                                                          |
-| A16  | 全部 Lint、Format、TypeCheck、Unit Test、Build、ZIP、E2E 和 GitHub Actions CI 通过 | **本地全绿 / 远端 CI 待 PR 后核验**                 | **本地全量实测通过**：`pnpm lint`（0 errors, 0 warnings）、`pnpm format:check`（通过）、`pnpm typecheck`（0 errors）、`pnpm test`（15 文件 / 111 用例全绿）、`pnpm build`（`2.83 MB`）、`pnpm zip`（`934.60 kB`）、`pnpm test:e2e`（6/6 通过）。<br>**远端 CI**：待推送分支创建 PR 后核验 GitHub Actions CI 全绿及双 Artifact 上传结果。                                                                                                                                                                                  |
+| A16  | 全部 Lint、Format、TypeCheck、Unit Test、Build、ZIP、E2E 和 GitHub Actions CI 通过 | **PASS**                                            | **本地与远端 CI 全部通过**：`pnpm lint`（0 errors, 0 warnings）、`pnpm format:check`（通过）、`pnpm typecheck`（0 errors）、`pnpm test`（15 文件 / 111 用例全绿）、`pnpm build`（`2.83 MB`）、`pnpm zip`（`934.64 kB`）、`pnpm test:e2e`（6/6 通过）。GitHub Actions Run [#50500577078](https://github.com/Vc-great/side-memo/actions/runs/50500577078) 全绿通过（耗时 `1m54s`），GitHub API 核验双 Artifact 上传成功：`sidememo-chrome-mv3-build`（`936,566 bytes`）与 `sidememo-chrome-mv3-zip`（`930,440 bytes`）。    |
 | A17  | 项目文档、产品设计及验收报告完整                                                   | **PASS**                                            | 已完整更新 `README.md`、`AGENTS.md`、`docs/architecture.md`、`docs/roadmap.md`（将云同步提前至 Phase 2B 并优先评估 GitHub 私有数据仓库）、`docs/design/phase-2a-product-design.md` 及本验收报告 `docs/reports/phase-2a-acceptance.md`。                                                                                                                                                                                                                                                                                   |
 
 > **验收汇总**：
 >
-> - **自动化已全绿通过**：A02–A05、A07–A15、A17 全部 **PASS**；A01 自动化构建/加载/SW/页面渲染 **PASS**；A06 代码块/表格/基础格式及 CDP 组合输入 **PASS**；A16 本地质量门禁、单测、构建、ZIP 与 E2E 全部 **PASS**。
-> - **明确待人工/远端确认项**（诚实标明边界，不伪造 PASS）：① A01 真实桌面 Chrome 点击工具栏图标打开原生侧边栏容器；② A06 真实操作系统物理中文输入法打字手感与候选窗定位；③ A16 推送 PR 后的 GitHub Actions 远端 CI 运行结果与 Artifact 上传核验。
+> - **自动化已全绿通过**：A02–A05、A07–A17 全部 **PASS**；A01 自动化构建/加载/SW/页面渲染 **PASS**；A06 代码块/表格/基础格式及 CDP 组合输入 **PASS**。
+> - **明确待人工确认项**（诚实标明边界，不伪造 PASS）：① A01 真实桌面 Chrome 点击工具栏图标打开原生侧边栏容器；② A06 真实操作系统物理中文输入法打字手感与候选窗定位。
 
 ### 单元测试覆盖明细（`pnpm test`：15 文件，111 用例全绿）
 
