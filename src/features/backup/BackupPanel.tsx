@@ -1,0 +1,484 @@
+import { DownloadOutlined, UploadOutlined } from '@ant-design/icons';
+import { Alert, Button, Descriptions, Modal, Radio, Typography } from 'antd';
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
+import {
+  backupRepository,
+  BackupValidationError,
+  type BackupImportMode,
+  type BackupPreview,
+  type BackupRepository,
+} from '@/repositories/backupRepository';
+import { folderRepository, type FolderRepository } from '@/repositories/folderRepository';
+import { noteRepository, type NoteRepository } from '@/repositories/noteRepository';
+import { SCHEMA_VERSION } from '@/schemas/notes';
+import { exportBackupAsJson } from '@/utils/exportFile';
+import styles from './BackupPanel.module.css';
+
+export interface BackupPanelProps {
+  onDataChanged?: () => void;
+  backupRepo?: BackupRepository;
+  folderRepo?: FolderRepository;
+  noteRepo?: NoteRepository;
+}
+
+interface LocalDataStats {
+  activeFolderCount: number;
+  activeNoteCount: number;
+  trashedNoteCount: number;
+}
+
+interface BackupErrorState {
+  title: string;
+  description: string;
+  issues?: string[];
+}
+
+interface BackupSuccessState {
+  title: string;
+  description: string;
+}
+
+interface PendingImportState {
+  fileName: string;
+  preview: BackupPreview;
+}
+
+async function readFileAsText(file: File): Promise<string> {
+  if (typeof file.text === 'function') {
+    return file.text();
+  }
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      resolve(typeof reader.result === 'string' ? reader.result : '');
+    };
+    reader.onerror = () => {
+      reject(reader.error ?? new Error('读取本地备份文件失败'));
+    };
+    reader.readAsText(file, 'utf-8');
+  });
+}
+
+function formatExportedAt(isoString: string): string {
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) {
+    return isoString;
+  }
+  return new Intl.DateTimeFormat('zh-CN', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).format(date);
+}
+
+export function BackupPanel({
+  onDataChanged,
+  backupRepo = backupRepository,
+  folderRepo = folderRepository,
+  noteRepo = noteRepository,
+}: BackupPanelProps) {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [stats, setStats] = useState<LocalDataStats>({
+    activeFolderCount: 0,
+    activeNoteCount: 0,
+    trashedNoteCount: 0,
+  });
+  const [loadingStats, setLoadingStats] = useState(true);
+  const [exporting, setExporting] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [pendingImport, setPendingImport] = useState<PendingImportState | null>(null);
+  const [importMode, setImportMode] = useState<BackupImportMode>('merge');
+  const [errorState, setErrorState] = useState<BackupErrorState | null>(null);
+  const [successState, setSuccessState] = useState<BackupSuccessState | null>(null);
+
+  const loadStats = useCallback(async () => {
+    setLoadingStats(true);
+    try {
+      const [activeFolders, activeNotes, trashedNotes] = await Promise.all([
+        folderRepo.list(),
+        noteRepo.list(),
+        noteRepo.list({ onlyDeleted: true }),
+      ]);
+      setStats({
+        activeFolderCount: activeFolders.length,
+        activeNoteCount: activeNotes.length,
+        trashedNoteCount: trashedNotes.length,
+      });
+    } catch (error: unknown) {
+      setErrorState({
+        title: '读取本地数据统计失败',
+        description: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      setLoadingStats(false);
+    }
+  }, [folderRepo, noteRepo]);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([folderRepo.list(), noteRepo.list(), noteRepo.list({ onlyDeleted: true })])
+      .then(([activeFolders, activeNotes, trashedNotes]) => {
+        if (!cancelled) {
+          setStats({
+            activeFolderCount: activeFolders.length,
+            activeNoteCount: activeNotes.length,
+            trashedNoteCount: trashedNotes.length,
+          });
+        }
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setErrorState({
+            title: '读取本地数据统计失败',
+            description: error instanceof Error ? error.message : String(error),
+          });
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingStats(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [folderRepo, noteRepo]);
+
+  const handleExport = async () => {
+    setExporting(true);
+    setErrorState(null);
+    setSuccessState(null);
+    try {
+      const payload = await backupRepo.exportBackup();
+      const filename = exportBackupAsJson(payload);
+      const activeFolders = payload.folders.filter((folder) => folder.deletedAt === null).length;
+      const activeNotes = payload.notes.filter((note) => note.deletedAt === null).length;
+      const trashedNotes = payload.notes.length - activeNotes;
+      setSuccessState({
+        title: 'JSON 备份已导出',
+        description: `已生成本地备份文件「${filename}」，包含 ${activeFolders} 个活跃目录、${activeNotes} 篇活跃笔记、${trashedNotes} 篇回收站笔记。`,
+      });
+      await loadStats();
+    } catch (error: unknown) {
+      setErrorState({
+        title: '导出 JSON 备份失败',
+        description: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handlePickFile = () => {
+    fileInputRef.current?.click();
+  };
+
+  const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) {
+      return;
+    }
+
+    setErrorState(null);
+    setSuccessState(null);
+
+    try {
+      const rawText = await readFileAsText(file);
+      const preview = backupRepo.parseAndValidateBackup(rawText);
+      setImportMode('merge');
+      setPendingImport({
+        fileName: file.name,
+        preview,
+      });
+    } catch (error: unknown) {
+      setPendingImport(null);
+      if (error instanceof BackupValidationError) {
+        setErrorState({
+          title: '备份文件校验未通过，未修改本地数据',
+          description: error.message,
+          issues: error.issues.length > 1 ? error.issues.slice(0, 5) : undefined,
+        });
+      } else {
+        setErrorState({
+          title: '读取备份文件失败，未修改本地数据',
+          description: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+  };
+
+  const handleCancelImport = () => {
+    if (importing) {
+      return;
+    }
+    setPendingImport(null);
+    setImportMode('merge');
+  };
+
+  const handleConfirmImport = async () => {
+    if (!pendingImport) {
+      return;
+    }
+    setImporting(true);
+    setErrorState(null);
+    try {
+      const result = await backupRepo.importBackup(pendingImport.preview.payload, importMode);
+      setPendingImport(null);
+      await loadStats();
+
+      const modeLabel = result.mode === 'replace' ? '覆盖导入' : '合并导入';
+      const detailParts = [
+        `写入 ${result.importedFolders} 个目录`,
+        `写入 ${result.importedNotes} 篇笔记`,
+      ];
+      if (result.skippedFolders > 0 || result.skippedNotes > 0) {
+        detailParts.push(
+          `保留本地较新记录（${result.skippedFolders} 个目录、${result.skippedNotes} 篇笔记）`,
+        );
+      }
+      if (result.orphanFolderRefsNormalized > 0) {
+        detailParts.push(`${result.orphanFolderRefsNormalized} 篇孤立目录笔记已自动归入根目录`);
+      }
+
+      setSuccessState({
+        title: `${modeLabel}已完成`,
+        description: `${detailParts.join('；')}。`,
+      });
+      onDataChanged?.();
+    } catch (error: unknown) {
+      setPendingImport(null);
+      setErrorState({
+        title: '导入备份失败',
+        description: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  return (
+    <div className={styles.panel} data-testid="backup-panel">
+      <div className={styles.statsGrid} aria-busy={loadingStats}>
+        <div className={styles.statItem}>
+          <span className={styles.statLabel}>活跃目录数</span>
+          <span className={styles.statValue} data-testid="backup-stat-folders">
+            {stats.activeFolderCount}
+          </span>
+        </div>
+        <div className={styles.statItem}>
+          <span className={styles.statLabel}>活跃笔记数</span>
+          <span className={styles.statValue} data-testid="backup-stat-notes">
+            {stats.activeNoteCount}
+          </span>
+        </div>
+        <div className={styles.statItem}>
+          <span className={styles.statLabel}>回收站笔记数</span>
+          <span className={styles.statValue} data-testid="backup-stat-trash">
+            {stats.trashedNoteCount}
+          </span>
+        </div>
+        <div className={styles.statItem}>
+          <span className={styles.statLabel}>Schema 版本</span>
+          <span className={styles.statValue} data-testid="backup-stat-schema">
+            v{SCHEMA_VERSION}
+          </span>
+        </div>
+      </div>
+
+      <div className={styles.actionsRow}>
+        <Button
+          type="primary"
+          icon={<DownloadOutlined />}
+          loading={exporting}
+          disabled={importing}
+          onClick={() => void handleExport()}
+          data-testid="backup-export-btn"
+        >
+          导出 JSON 备份
+        </Button>
+
+        <Button
+          icon={<UploadOutlined />}
+          disabled={exporting || importing}
+          onClick={handlePickFile}
+          data-testid="backup-import-btn"
+        >
+          导入 JSON 备份
+        </Button>
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".json,application/json"
+          className={styles.hiddenInput}
+          onChange={(event) => void handleFileChange(event)}
+          data-testid="backup-file-input"
+          aria-label="选择 JSON 备份文件"
+        />
+      </div>
+
+      <Typography.Text type="secondary" className={styles.helperText}>
+        所有备份与恢复操作均在本地浏览器内完成，不经过任何外部服务器。导入前将展示数据预览并要求二次确认。
+      </Typography.Text>
+
+      {errorState && (
+        <Alert
+          type="error"
+          showIcon
+          closable
+          onClose={() => setErrorState(null)}
+          title={errorState.title}
+          description={
+            <div>
+              <div>{errorState.description}</div>
+              {errorState.issues && errorState.issues.length > 0 && (
+                <ul className={styles.issueList}>
+                  {errorState.issues.map((issue) => (
+                    <li key={issue}>{issue}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          }
+          data-testid="backup-error-alert"
+        />
+      )}
+
+      {successState && (
+        <Alert
+          type="success"
+          showIcon
+          closable
+          onClose={() => setSuccessState(null)}
+          title={successState.title}
+          description={successState.description}
+          data-testid="backup-success-alert"
+        />
+      )}
+
+      {pendingImport !== null && (
+        <Modal
+          open
+          destroyOnHidden
+          title="确认导入备份数据"
+          onCancel={handleCancelImport}
+          mask={{ closable: !importing }}
+          modalRender={(modalNode) => (
+            <div data-testid="backup-import-confirm-modal">{modalNode}</div>
+          )}
+          footer={[
+            <Button
+              key="cancel"
+              onClick={handleCancelImport}
+              disabled={importing}
+              data-testid="backup-cancel-import-btn"
+            >
+              取消
+            </Button>,
+            <Button
+              key="confirm"
+              type="primary"
+              danger={importMode === 'replace'}
+              loading={importing}
+              onClick={() => void handleConfirmImport()}
+              data-testid="backup-confirm-import-btn"
+            >
+              {importMode === 'replace' ? '确认覆盖导入' : '确认合并导入'}
+            </Button>,
+          ]}
+        >
+          <div className={styles.modalBody}>
+            <Typography.Text type="secondary" className={styles.previewMeta}>
+              备份文件：{pendingImport.fileName}
+            </Typography.Text>
+
+            <Descriptions
+              size="small"
+              column={1}
+              bordered
+              styles={{
+                label: { whiteSpace: 'nowrap' },
+                content: { wordBreak: 'break-word' },
+              }}
+            >
+              <Descriptions.Item label="备份导出时间">
+                {formatExportedAt(pendingImport.preview.payload.exportedAt)}
+              </Descriptions.Item>
+              <Descriptions.Item label="活跃目录数">
+                {pendingImport.preview.folderCount}
+              </Descriptions.Item>
+              <Descriptions.Item label="活跃笔记数">
+                {pendingImport.preview.activeNoteCount}
+              </Descriptions.Item>
+              <Descriptions.Item label="回收站笔记数">
+                {pendingImport.preview.trashedNoteCount}
+              </Descriptions.Item>
+            </Descriptions>
+
+            {pendingImport.preview.orphanFolderRefsNormalized > 0 && (
+              <Alert
+                type="warning"
+                showIcon
+                title={`检测到 ${pendingImport.preview.orphanFolderRefsNormalized} 篇笔记的所属目录缺失或已删除`}
+                description="为防止数据丢失，这些笔记在导入后将自动归入根目录。"
+                data-testid="backup-orphan-warning"
+              />
+            )}
+
+            <div className={styles.modeSection}>
+              <span className={styles.modeSectionTitle}>选择导入模式</span>
+              <Radio.Group
+                value={importMode}
+                onChange={(event) => setImportMode(event.target.value as BackupImportMode)}
+                className={styles.modeGroup}
+                data-testid="backup-import-mode"
+              >
+                <div
+                  className={`${styles.modeOption} ${
+                    importMode === 'merge' ? styles.modeOptionSelected : ''
+                  }`}
+                >
+                  <Radio value="merge" data-testid="backup-mode-merge">
+                    <span className={styles.modeTitle}>合并导入（推荐）</span>
+                  </Radio>
+                  <Typography.Text type="secondary" className={styles.modeDesc}>
+                    保留本地现有笔记，按最新修改时间合并同 ID 记录。
+                  </Typography.Text>
+                </div>
+
+                <div
+                  className={`${styles.modeOption} ${
+                    importMode === 'replace' ? styles.modeOptionSelected : ''
+                  }`}
+                >
+                  <Radio value="replace" data-testid="backup-mode-replace">
+                    <span className={styles.modeTitle}>覆盖导入（谨慎）</span>
+                  </Radio>
+                  <Typography.Text type="secondary" className={styles.modeDesc}>
+                    清空现有全部目录与笔记，完全替换为备份内容（不影响其他命名空间）。
+                  </Typography.Text>
+                </div>
+              </Radio.Group>
+            </div>
+
+            {importMode === 'replace' && (
+              <Alert
+                type="warning"
+                showIcon
+                title="警告：覆盖导入将替换现有本地目录与笔记"
+                description="继续执行将清空当前所有本地目录与笔记并替换为该备份文件内容。建议先导出当前数据备份后再操作。"
+                data-testid="backup-replace-warning"
+              />
+            )}
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}
