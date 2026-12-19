@@ -16,9 +16,40 @@ import {
   type WorkspacePrefsRepository,
 } from '@/repositories/workspacePrefsRepository';
 import type { Folder, Note } from '@/schemas/notes';
+import type { WorkspaceImportPrepareResponse } from '@/types/messages';
 
 export type SidebarView = 'tree' | 'trash';
 export type MobilePane = 'tree' | 'editor';
+
+export type UnsavedDraftOperation =
+  | 'delete-note'
+  | 'delete-folder'
+  | 'select-note'
+  | 'create-note'
+  | 'rename-note'
+  | 'move-note'
+  | 'toggle-pin-note';
+
+export class UnsavedDraftError extends Error {
+  readonly code = 'UNSAVED_DRAFT_FLUSH_FAILED' as const;
+  readonly operation: UnsavedDraftOperation;
+  readonly failedNoteIds: string[];
+
+  constructor(operation: UnsavedDraftOperation, failedNoteIds: string[], message: string) {
+    super(message);
+    this.name = 'UnsavedDraftError';
+    this.operation = operation;
+    this.failedNoteIds = failedNoteIds;
+  }
+}
+
+export interface DiscardUnsavedOptions {
+  forceDiscardUnsaved?: boolean;
+}
+
+export interface SwitchOnSaveErrorOptions {
+  forceSwitchOnSaveError?: boolean;
+}
 
 export interface NoteSearchResult {
   note: Note;
@@ -51,15 +82,22 @@ export interface WorkspaceState {
   sidebarView: SidebarView;
   mobilePane: MobilePane;
   sourceViewMode: boolean;
+  syncGeneration: number;
+  externalImportInProgress: boolean;
+  activeImportId: string | null;
 
   initialize: () => Promise<void>;
   createFolder: (name: string) => Promise<Folder>;
   renameFolder: (id: string, name: string) => Promise<Folder>;
-  deleteFolder: (id: string, noteAction?: FolderDeleteNoteAction) => Promise<void>;
+  deleteFolder: (
+    id: string,
+    noteAction?: FolderDeleteNoteAction,
+    options?: DiscardUnsavedOptions,
+  ) => Promise<void>;
   toggleFolderExpanded: (id: string) => Promise<void>;
 
-  createNote: (folderId?: string | null) => Promise<Note>;
-  selectNote: (id: string) => Promise<void>;
+  createNote: (folderId?: string | null, options?: SwitchOnSaveErrorOptions) => Promise<Note>;
+  selectNote: (id: string, options?: SwitchOnSaveErrorOptions) => Promise<void>;
   updateActiveDraft: (patch: { title?: string; content?: string }) => void;
   renameNote: (id: string, title: string) => Promise<Note>;
   flushActiveNote: () => Promise<boolean>;
@@ -67,10 +105,14 @@ export interface WorkspaceState {
   retrySaveActiveNote: () => Promise<boolean>;
   moveNote: (id: string, folderId: string | null) => Promise<Note>;
   togglePinNote: (id: string) => Promise<Note>;
-  deleteNote: (id: string) => Promise<void>;
+  deleteNote: (id: string, options?: DiscardUnsavedOptions) => Promise<void>;
   restoreNote: (id: string) => Promise<Note>;
   hardDeleteNote: (id: string) => Promise<void>;
   emptyTrash: () => Promise<void>;
+
+  prepareExternalImport: (importId: string) => Promise<WorkspaceImportPrepareResponse>;
+  completeExternalImport: (importId?: string) => Promise<void>;
+  abortExternalImport: (importId?: string) => void;
 
   setSearchQuery: (query: string) => void;
   setSidebarView: (view: SidebarView) => void;
@@ -204,6 +246,9 @@ function createInitialDataState() {
     sidebarView: 'tree' as SidebarView,
     mobilePane: 'tree' as MobilePane,
     sourceViewMode: false,
+    syncGeneration: 0,
+    externalImportInProgress: false,
+    activeImportId: null as string | null,
   };
 }
 
@@ -234,6 +279,14 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
   const prefsRepo = deps?.workspacePrefsRepository ?? workspacePrefsRepository;
 
   let coordinator: AutosaveCoordinator | null = null;
+  let importLockSafetyTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function clearImportLockSafetyTimer(): void {
+    if (importLockSafetyTimer !== null) {
+      clearTimeout(importLockSafetyTimer);
+      importLockSafetyTimer = null;
+    }
+  }
 
   const store = create<WorkspaceState>((set, get) => {
     coordinator = createAutosaveCoordinator({
@@ -368,14 +421,38 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
       async deleteFolder(
         id: string,
         noteAction: FolderDeleteNoteAction = 'move-to-root',
+        options?: DiscardUnsavedOptions,
       ): Promise<void> {
-        await getCoordinator().flushAll();
+        const childNoteIds = get()
+          .notes.filter((note) => note.folderId === id)
+          .map((note) => note.id);
+
+        const failedNoteIds: string[] = [];
+        for (const childId of childNoteIds) {
+          const flushed = await getCoordinator().flushNote(childId);
+          if (!flushed) {
+            failedNoteIds.push(childId);
+          }
+        }
+
+        if (failedNoteIds.length > 0 && !options?.forceDiscardUnsaved) {
+          throw new UnsavedDraftError(
+            'delete-folder',
+            failedNoteIds,
+            '该目录内存在保存失败的笔记草稿，已阻止删除目录以防止丢失修改。',
+          );
+        }
+
         const result = await folderRepo.softDelete(id, { noteAction });
 
-        if (noteAction === 'move-to-trash') {
-          for (const affectedId of result.affectedNoteIds) {
-            getCoordinator().cancelNote(affectedId);
-          }
+        const keysToDrop = Array.from(
+          new Set([
+            ...(noteAction === 'move-to-trash' ? result.affectedNoteIds : []),
+            ...(options?.forceDiscardUnsaved ? failedNoteIds : []),
+          ]),
+        );
+        for (const noteIdToCancel of keysToDrop) {
+          getCoordinator().cancelNote(noteIdToCancel);
         }
 
         const [folders, notes, trashedNotes] = await Promise.all([
@@ -389,8 +466,6 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
         const activeStillExists =
           state.activeNoteId !== null && notes.some((note) => note.id === state.activeNoteId);
         const nextActiveNoteId = activeStillExists ? state.activeNoteId : (notes[0]?.id ?? null);
-
-        const keysToDrop = noteAction === 'move-to-trash' ? result.affectedNoteIds : [];
 
         set({
           folders: [...folders].sort(compareFolders),
@@ -421,8 +496,19 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
         await prefsRepo.setExpandedFolderIds(nextExpanded);
       },
 
-      async createNote(folderId: string | null = null): Promise<Note> {
-        await get().flushActiveNote();
+      async createNote(
+        folderId: string | null = null,
+        options?: SwitchOnSaveErrorOptions,
+      ): Promise<Note> {
+        const currentActiveId = get().activeNoteId;
+        const flushed = await get().flushActiveNote();
+        if (!flushed && !options?.forceSwitchOnSaveError) {
+          throw new UnsavedDraftError(
+            'create-note',
+            currentActiveId !== null ? [currentActiveId] : [],
+            '当前笔记存在未保存修改且自动保存失败，请先重试保存后再新建笔记。',
+          );
+        }
 
         const created = await noteRepo.create({ folderId });
         const state = get();
@@ -457,14 +543,21 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
         return created;
       },
 
-      async selectNote(id: string): Promise<void> {
+      async selectNote(id: string, options?: SwitchOnSaveErrorOptions): Promise<void> {
         const currentActiveId = get().activeNoteId;
         if (currentActiveId === id) {
           set({ mobilePane: 'editor' });
           return;
         }
 
-        await get().flushActiveNote();
+        const flushed = await get().flushActiveNote();
+        if (!flushed && !options?.forceSwitchOnSaveError) {
+          throw new UnsavedDraftError(
+            'select-note',
+            currentActiveId !== null ? [currentActiveId] : [],
+            '当前笔记存在未保存修改且自动保存失败，已阻止切换笔记以保护草稿。',
+          );
+        }
 
         const exists = get().notes.some((note) => note.id === id);
         if (!exists) {
@@ -481,6 +574,9 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
 
       updateActiveDraft(patch: { title?: string; content?: string }): void {
         const state = get();
+        if (state.externalImportInProgress) {
+          return;
+        }
         const activeId = state.activeNoteId;
         if (activeId === null) {
           return;
@@ -517,7 +613,14 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
       },
 
       async renameNote(id: string, title: string): Promise<Note> {
-        await getCoordinator().flushNote(id);
+        const flushed = await getCoordinator().flushNote(id);
+        if (!flushed) {
+          throw new UnsavedDraftError(
+            'rename-note',
+            [id],
+            '当前笔记存在未保存修改且自动保存失败，请先重试保存后再重命名。',
+          );
+        }
         const updated = await noteRepo.updateContent(id, { title });
 
         set((state) => {
@@ -568,7 +671,14 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
       },
 
       async moveNote(id: string, folderId: string | null): Promise<Note> {
-        await getCoordinator().flushNote(id);
+        const flushed = await getCoordinator().flushNote(id);
+        if (!flushed) {
+          throw new UnsavedDraftError(
+            'move-note',
+            [id],
+            '当前笔记存在未保存修改且自动保存失败，请先重试保存后再移动。',
+          );
+        }
         const updated = await noteRepo.moveToFolder(id, folderId);
 
         const state = get();
@@ -595,7 +705,14 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
       },
 
       async togglePinNote(id: string): Promise<Note> {
-        await getCoordinator().flushNote(id);
+        const flushed = await getCoordinator().flushNote(id);
+        if (!flushed) {
+          throw new UnsavedDraftError(
+            'toggle-pin-note',
+            [id],
+            '当前笔记存在未保存修改且自动保存失败，请先重试保存后再修改置顶状态。',
+          );
+        }
         const target = get().notes.find((note) => note.id === id);
         if (!target) {
           throw new Error(`笔记不存在：${id}`);
@@ -609,9 +726,16 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
         return updated;
       },
 
-      async deleteNote(id: string): Promise<void> {
-        // Best-effort flush before soft-delete so latest edits survive if user restores from trash.
-        await getCoordinator().flushNote(id);
+      async deleteNote(id: string, options?: DiscardUnsavedOptions): Promise<void> {
+        const flushed = await getCoordinator().flushNote(id);
+        if (!flushed && !options?.forceDiscardUnsaved) {
+          throw new UnsavedDraftError(
+            'delete-note',
+            [id],
+            '当前笔记存在未保存修改且自动保存失败，已阻止删除以防止丢失草稿。',
+          );
+        }
+
         getCoordinator().cancelNote(id);
 
         await noteRepo.softDelete(id);
@@ -676,6 +800,136 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
         set({ trashedNotes, error: null });
       },
 
+      async prepareExternalImport(importId: string): Promise<WorkspaceImportPrepareResponse> {
+        const activeCoordinator = getCoordinator();
+
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          const flushed = await activeCoordinator.flushAll();
+          if (!flushed) {
+            const failedIds = activeCoordinator.getUnsavedNoteIds();
+            const firstError =
+              failedIds
+                .map((noteId) => get().saveErrorByNoteId[noteId])
+                .find((msg): msg is string => typeof msg === 'string' && msg.length > 0) ?? null;
+
+            return {
+              ok: false,
+              reason: 'FLUSH_FAILED',
+              error: firstError
+                ? `侧边栏存在未能保存的草稿（${firstError}），已暂停导入。请先在侧边栏重试保存后再试。`
+                : '侧边栏存在未保存的草稿且自动保存失败，已暂停导入。请先在侧边栏重试保存后再试。',
+            };
+          }
+          if (!activeCoordinator.hasUnsavedChanges()) {
+            break;
+          }
+        }
+
+        if (activeCoordinator.hasUnsavedChanges()) {
+          return {
+            ok: false,
+            reason: 'FLUSH_FAILED',
+            error: '侧边栏仍有正在编辑的未保存草稿，请稍后重试导入。',
+          };
+        }
+
+        activeCoordinator.pause();
+        clearImportLockSafetyTimer();
+        importLockSafetyTimer = setTimeout(() => {
+          if (get().activeImportId === importId) {
+            get().abortExternalImport(importId);
+          }
+        }, 15_000);
+
+        set({
+          externalImportInProgress: true,
+          activeImportId: importId,
+        });
+
+        return { ok: true, flushed: true };
+      },
+
+      async completeExternalImport(_importId?: string): Promise<void> {
+        clearImportLockSafetyTimer();
+        getCoordinator().reset();
+
+        try {
+          const [folders, notes, trashedNotes, prefs] = await Promise.all([
+            folderRepo.list(),
+            noteRepo.list(),
+            noteRepo.list({ onlyDeleted: true }),
+            prefsRepo.getWorkspacePrefs(),
+          ]);
+
+          const sortedFolders = [...folders].sort(compareFolders);
+          const sortedNotes = [...notes].sort(compareNotes);
+          const activeFolderIds = new Set(sortedFolders.map((folder) => folder.id));
+
+          const prevState = get();
+          const candidateExpanded = Array.from(
+            new Set([...prevState.expandedFolderIds, ...prefs.expandedFolderIds]),
+          ).filter((folderId) => activeFolderIds.has(folderId));
+
+          const prevActiveStillExists =
+            prevState.activeNoteId !== null &&
+            sortedNotes.some((note) => note.id === prevState.activeNoteId);
+          const prefsActiveStillExists =
+            prefs.lastActiveNoteId !== null &&
+            sortedNotes.some((note) => note.id === prefs.lastActiveNoteId);
+
+          const resolvedActiveNoteId = prevActiveStillExists
+            ? prevState.activeNoteId
+            : prefsActiveStillExists
+              ? prefs.lastActiveNoteId
+              : (sortedNotes[0]?.id ?? null);
+
+          set((state) => ({
+            initialized: true,
+            loading: false,
+            error: null,
+            folders: sortedFolders,
+            notes: sortedNotes,
+            trashedNotes,
+            activeNoteId: resolvedActiveNoteId,
+            expandedFolderIds: candidateExpanded,
+            drafts: {},
+            saveStatusByNoteId: {},
+            saveErrorByNoteId: {},
+            syncGeneration: state.syncGeneration + 1,
+            externalImportInProgress: false,
+            activeImportId: null,
+          }));
+
+          await prefsRepo.saveWorkspacePrefs({
+            expandedFolderIds: candidateExpanded,
+            lastActiveNoteId: resolvedActiveNoteId,
+          });
+        } catch (error: unknown) {
+          set({
+            externalImportInProgress: false,
+            activeImportId: null,
+            error: getErrorMessage(error, '刷新外部导入后的工作区数据失败'),
+          });
+        }
+      },
+
+      abortExternalImport(importId?: string): void {
+        const state = get();
+        if (
+          importId !== undefined &&
+          state.activeImportId !== null &&
+          state.activeImportId !== importId
+        ) {
+          return;
+        }
+        clearImportLockSafetyTimer();
+        getCoordinator().resume();
+        set({
+          externalImportInProgress: false,
+          activeImportId: null,
+        });
+      },
+
       setSearchQuery(query: string): void {
         set({ searchQuery: query });
       },
@@ -701,6 +955,7 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
       },
 
       reset(): void {
+        clearImportLockSafetyTimer();
         getCoordinator().reset();
         set(createInitialDataState());
       },

@@ -11,6 +11,11 @@ import {
 import { folderRepository, type FolderRepository } from '@/repositories/folderRepository';
 import { noteRepository, type NoteRepository } from '@/repositories/noteRepository';
 import { SCHEMA_VERSION } from '@/schemas/notes';
+import {
+  notifyWorkspaceImportAborted,
+  notifyWorkspaceImportCompleted,
+  prepareOpenWorkspacesForImport,
+} from '@/services/workspaceImportSync';
 import { exportBackupAsJson } from '@/utils/exportFile';
 import styles from './BackupPanel.module.css';
 
@@ -227,8 +232,27 @@ export function BackupPanel({
     }
     setImporting(true);
     setErrorState(null);
+    const importId = crypto.randomUUID();
+    let preparedOpenWorkspace = false;
+
     try {
+      const prepareResult = await prepareOpenWorkspacesForImport(importId, importMode);
+      if (!prepareResult.ok) {
+        setPendingImport(null);
+        setErrorState({
+          title: '导入已暂停，未修改本地数据',
+          description:
+            prepareResult.error ??
+            '侧边栏存在未保存的草稿且自动保存失败，请先在侧边栏重试保存后再导入。',
+        });
+        return;
+      }
+      preparedOpenWorkspace = prepareResult.hadOpenWorkspace;
+
       const result = await backupRepo.importBackup(pendingImport.preview.payload, importMode);
+      await notifyWorkspaceImportCompleted(importId, importMode);
+      preparedOpenWorkspace = false;
+
       setPendingImport(null);
       await loadStats();
 
@@ -252,6 +276,9 @@ export function BackupPanel({
       });
       onDataChanged?.();
     } catch (error: unknown) {
+      if (preparedOpenWorkspace) {
+        await notifyWorkspaceImportAborted(importId);
+      }
       setPendingImport(null);
       setErrorState({
         title: '导入备份失败',

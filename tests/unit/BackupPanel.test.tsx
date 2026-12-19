@@ -9,6 +9,8 @@ import { folderRepository } from '@/repositories/folderRepository';
 import { noteRepository } from '@/repositories/noteRepository';
 import { storageProbeRepository } from '@/repositories/storageProbeRepository';
 import { SCHEMA_VERSION, type BackupPayload } from '@/schemas/notes';
+import { subscribeWorkspaceImportSync } from '@/services/workspaceImportSync';
+import { createWorkspaceStore } from '@/stores/workspaceStore';
 import { sideMemoTheme } from '@/styles/theme';
 
 function renderBackupPanel(onDataChanged?: () => void) {
@@ -285,5 +287,145 @@ describe('BackupPanel', () => {
     expect(probe?.value).toBe('probe-must-survive');
     const external = await fakeBrowser.storage.local.get('external:custom:flag');
     expect(external['external:custom:flag']).toBe('keep-me');
+  });
+
+  it('R05: flushes open Side Panel drafts before merge import, blocks stale writes, and refreshes Side Panel after import', async () => {
+    const user = userEvent.setup();
+    const store = createWorkspaceStore({ autosaveDebounceMs: 1000 });
+    await store.getState().initialize();
+
+    const localNote = await store.getState().createNote(null);
+    // Keep unsaved draft in Side Panel memory (before 1000ms debounce fires)
+    store.getState().updateActiveDraft({
+      title: '侧边栏未落盘标题',
+      content: '侧边栏正在编辑的最新草稿',
+    });
+
+    const unsubscribe = subscribeWorkspaceImportSync({
+      onPrepare: (importId) => store.getState().prepareExternalImport(importId),
+      onCompleted: (importId) => store.getState().completeExternalImport(importId),
+      onAborted: (importId) => store.getState().abortExternalImport(importId),
+    });
+
+    try {
+      const now = '2026-12-19T16:00:00.000Z';
+      const importedNoteId = crypto.randomUUID();
+      const payload: BackupPayload = {
+        app: 'SideMemo',
+        schemaVersion: 1,
+        exportedAt: now,
+        folders: [],
+        notes: [
+          {
+            id: importedNoteId,
+            folderId: null,
+            title: '跨页面导入笔记',
+            content: '# 来自 Options 的导入内容',
+            pinned: false,
+            createdAt: now,
+            updatedAt: now,
+            revision: 1,
+            deletedAt: null,
+          },
+        ],
+      };
+
+      renderBackupPanel();
+      await waitFor(() => {
+        expect(screen.getByTestId('backup-stat-notes')).toHaveTextContent('1');
+      });
+
+      const input = screen.getByTestId('backup-file-input') as HTMLInputElement;
+      await user.upload(input, createJsonFile(JSON.stringify(payload), 'cross-page.json'));
+
+      const modal = await screen.findByTestId('backup-import-confirm-modal');
+      await user.click(within(modal).getByTestId('backup-confirm-import-btn'));
+
+      await waitFor(() => {
+        expect(screen.getByTestId('backup-success-alert')).toHaveTextContent('合并导入已完成');
+        expect(screen.getByTestId('backup-stat-notes')).toHaveTextContent('2');
+      });
+
+      // Open Side Panel store must have reloaded both the flushed local draft AND the imported note!
+      await waitFor(() => {
+        const titles = store.getState().notes.map((n) => n.title);
+        expect(titles).toContain('侧边栏未落盘标题');
+        expect(titles).toContain('跨页面导入笔记');
+        expect(store.getState().notes.find((n) => n.id === localNote.id)?.content).toBe(
+          '侧边栏正在编辑的最新草稿',
+        );
+        expect(store.getState().externalImportInProgress).toBe(false);
+        expect(store.getState().syncGeneration).toBeGreaterThanOrEqual(1);
+      });
+    } finally {
+      unsubscribe();
+      store.getState().reset();
+    }
+  });
+
+  it('R05: pauses import without modifying storage when open Side Panel fails to flush unsaved draft', async () => {
+    const user = userEvent.setup();
+    const store = createWorkspaceStore({ autosaveDebounceMs: 1000 });
+    await store.getState().initialize();
+
+    const localNote = await store.getState().createNote(null);
+    store.getState().updateActiveDraft({ content: '落盘失败的草稿' });
+
+    const failSpy = vi
+      .spyOn(noteRepository, 'updateContent')
+      .mockRejectedValueOnce(new Error('Storage full'));
+
+    const unsubscribe = subscribeWorkspaceImportSync({
+      onPrepare: (importId) => store.getState().prepareExternalImport(importId),
+      onCompleted: (importId) => store.getState().completeExternalImport(importId),
+      onAborted: (importId) => store.getState().abortExternalImport(importId),
+    });
+
+    try {
+      const now = '2026-12-19T16:30:00.000Z';
+      const payload: BackupPayload = {
+        app: 'SideMemo',
+        schemaVersion: 1,
+        exportedAt: now,
+        folders: [],
+        notes: [
+          {
+            id: crypto.randomUUID(),
+            folderId: null,
+            title: '不应被写入的导入笔记',
+            content: '不应被写入',
+            pinned: false,
+            createdAt: now,
+            updatedAt: now,
+            revision: 1,
+            deletedAt: null,
+          },
+        ],
+      };
+
+      renderBackupPanel();
+      await waitFor(() => {
+        expect(screen.getByTestId('backup-stat-notes')).toHaveTextContent('1');
+      });
+
+      const input = screen.getByTestId('backup-file-input') as HTMLInputElement;
+      await user.upload(input, createJsonFile(JSON.stringify(payload), 'blocked.json'));
+
+      const modal = await screen.findByTestId('backup-import-confirm-modal');
+      await user.click(within(modal).getByTestId('backup-confirm-import-btn'));
+
+      const errorAlert = await screen.findByTestId('backup-error-alert');
+      expect(errorAlert).toHaveTextContent('导入已暂停，未修改本地数据');
+      expect(errorAlert).toHaveTextContent('重试保存');
+
+      // Only original note remains in storage; failed draft stays intact in Side Panel memory.
+      const storedNotes = await noteRepository.list();
+      expect(storedNotes.map((n) => n.id)).toEqual([localNote.id]);
+      expect(store.getState().drafts[localNote.id]?.content).toBe('落盘失败的草稿');
+    } finally {
+      failSpy.mockRestore();
+      unsubscribe();
+      store.getState().reset();
+    }
   });
 });

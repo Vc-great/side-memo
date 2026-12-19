@@ -26,8 +26,12 @@ export interface AutosaveCoordinator {
   flushAll: () => Promise<boolean>;
   retryNote: (noteId: string) => Promise<boolean>;
   cancelNote: (noteId: string) => void;
+  pause: () => void;
+  resume: () => void;
+  isPaused: () => boolean;
   getPendingDraft: (noteId: string) => NoteDraftSnapshot | null;
   getStatus: (noteId: string) => SaveStatus;
+  getUnsavedNoteIds: () => string[];
   hasUnsavedChanges: (noteId?: string) => boolean;
   reset: () => void;
 }
@@ -62,6 +66,7 @@ export function createAutosaveCoordinator(
 ): AutosaveCoordinator {
   const debounceMs = options.debounceMs ?? DEFAULT_DEBOUNCE_MS;
   const entries = new Map<string, NoteSaveEntry>();
+  let paused = false;
 
   function emitStatus(
     noteId: string,
@@ -88,7 +93,7 @@ export function createAutosaveCoordinator(
     const capturedGeneration = entry.generation;
 
     const nextQueue = entry.queue.then(async () => {
-      if (entry.cancelled || entry.generation !== capturedGeneration) {
+      if (paused || entry.cancelled || entry.generation !== capturedGeneration) {
         return;
       }
       if (entries.get(noteId) !== entry) {
@@ -178,9 +183,12 @@ export function createAutosaveCoordinator(
       emitStatus(noteId, 'dirty', null);
 
       const activeEntry = entry;
+      if (paused) {
+        return;
+      }
       activeEntry.timer = setTimeout(() => {
         activeEntry.timer = null;
-        if (activeEntry.cancelled || entries.get(noteId) !== activeEntry) {
+        if (paused || activeEntry.cancelled || entries.get(noteId) !== activeEntry) {
           return;
         }
         void enqueueWrite(noteId, activeEntry);
@@ -192,11 +200,14 @@ export function createAutosaveCoordinator(
       if (!entry || entry.cancelled) {
         return true;
       }
+      if (paused) {
+        return entry.editSeq <= entry.savedSeq;
+      }
 
       clearEntryTimer(entry);
       await entry.queue;
 
-      while (!entry.cancelled && entries.get(noteId) === entry) {
+      while (!paused && !entry.cancelled && entries.get(noteId) === entry) {
         if (entry.editSeq <= entry.savedSeq) {
           return entry.status !== 'error';
         }
@@ -206,7 +217,7 @@ export function createAutosaveCoordinator(
         }
       }
 
-      return true;
+      return entry.editSeq <= entry.savedSeq;
     },
 
     async flushAll(): Promise<boolean> {
@@ -220,7 +231,7 @@ export function createAutosaveCoordinator(
 
     async retryNote(noteId: string): Promise<boolean> {
       const entry = entries.get(noteId);
-      if (!entry || entry.cancelled) {
+      if (!entry || entry.cancelled || paused) {
         return false;
       }
       if (entry.editSeq <= entry.savedSeq) {
@@ -238,6 +249,21 @@ export function createAutosaveCoordinator(
       entry.cancelled = true;
       entry.generation += 1;
       entries.delete(noteId);
+    },
+
+    pause(): void {
+      paused = true;
+      for (const entry of entries.values()) {
+        clearEntryTimer(entry);
+      }
+    },
+
+    resume(): void {
+      paused = false;
+    },
+
+    isPaused(): boolean {
+      return paused;
     },
 
     getPendingDraft(noteId: string): NoteDraftSnapshot | null {
@@ -259,6 +285,16 @@ export function createAutosaveCoordinator(
       return entry.status;
     },
 
+    getUnsavedNoteIds(): string[] {
+      const ids: string[] = [];
+      for (const [noteId, entry] of entries.entries()) {
+        if (!entry.cancelled && entry.editSeq > entry.savedSeq) {
+          ids.push(noteId);
+        }
+      }
+      return ids;
+    },
+
     hasUnsavedChanges(noteId?: string): boolean {
       if (noteId !== undefined) {
         const entry = entries.get(noteId);
@@ -273,6 +309,7 @@ export function createAutosaveCoordinator(
     },
 
     reset(): void {
+      paused = false;
       for (const entry of entries.values()) {
         clearEntryTimer(entry);
         entry.cancelled = true;

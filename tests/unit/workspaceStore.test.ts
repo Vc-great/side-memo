@@ -2,7 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { noteRepository } from '@/repositories/noteRepository';
 import { workspacePrefsRepository } from '@/repositories/workspacePrefsRepository';
-import { createWorkspaceStore, searchNotes, useWorkspaceStore } from '@/stores/workspaceStore';
+import {
+  createWorkspaceStore,
+  searchNotes,
+  UnsavedDraftError,
+  useWorkspaceStore,
+} from '@/stores/workspaceStore';
 
 describe('workspaceStore', () => {
   beforeEach(() => {
@@ -218,5 +223,169 @@ describe('workspaceStore', () => {
     expect(bodyResults[0]?.folderName).toBe('根目录');
     expect(bodyResults[0]?.matchedInContent).toBe(true);
     expect(bodyResults[0]?.snippet).toContain('SidePanel');
+  });
+
+  it('R06: blocks deleteNote when flush fails and only deletes after explicit forceDiscardUnsaved confirmation', async () => {
+    const store = createWorkspaceStore({ autosaveDebounceMs: 500 });
+    await store.getState().initialize();
+
+    const note = await store.getState().createNote(null);
+    store.getState().updateActiveDraft({ title: '已保存标题', content: '已保存正文' });
+    await store.getState().flushActiveNote();
+
+    const updateSpy = vi
+      .spyOn(noteRepository, 'updateContent')
+      .mockRejectedValueOnce(new Error('Disk quota exceeded'));
+
+    store.getState().updateActiveDraft({ content: '尚未落盘的珍贵草稿' });
+
+    await expect(store.getState().deleteNote(note.id)).rejects.toSatisfy(
+      (error: unknown) =>
+        error instanceof UnsavedDraftError &&
+        error.operation === 'delete-note' &&
+        error.failedNoteIds.includes(note.id),
+    );
+
+    // Note must NOT be deleted and unsaved draft must remain intact!
+    expect(store.getState().notes.some((item) => item.id === note.id)).toBe(true);
+    expect(store.getState().trashedNotes).toHaveLength(0);
+    expect(store.getState().drafts[note.id]?.content).toBe('尚未落盘的珍贵草稿');
+    expect(store.getState().saveStatusByNoteId[note.id]).toBe('error');
+
+    // Explicit user confirmation to discard unsaved edits proceeds safely.
+    updateSpy.mockRejectedValueOnce(new Error('Still failing'));
+    await store.getState().deleteNote(note.id, { forceDiscardUnsaved: true });
+
+    expect(store.getState().notes).toHaveLength(0);
+    expect(store.getState().trashedNotes.map((item) => item.id)).toContain(note.id);
+    expect(store.getState().drafts[note.id]).toBeUndefined();
+  });
+
+  it('R06: blocks deleteFolder when a child note flush fails and protects child draft until explicit confirmation', async () => {
+    const store = createWorkspaceStore({ autosaveDebounceMs: 500 });
+    await store.getState().initialize();
+
+    const folder = await store.getState().createFolder('重要目录');
+    const childNote = await store.getState().createNote(folder.id);
+
+    const updateSpy = vi
+      .spyOn(noteRepository, 'updateContent')
+      .mockRejectedValueOnce(new Error('Storage write failed'));
+
+    store.getState().updateActiveDraft({ title: '目录内草稿', content: '不能静默丢失的正文' });
+
+    await expect(store.getState().deleteFolder(folder.id, 'move-to-trash')).rejects.toSatisfy(
+      (error: unknown) =>
+        error instanceof UnsavedDraftError &&
+        error.operation === 'delete-folder' &&
+        error.failedNoteIds.includes(childNote.id),
+    );
+
+    // Folder and child note remain intact.
+    expect(store.getState().folders.map((f) => f.id)).toEqual([folder.id]);
+    expect(store.getState().notes.map((n) => n.id)).toEqual([childNote.id]);
+    expect(store.getState().drafts[childNote.id]?.content).toBe('不能静默丢失的正文');
+
+    // Also blocks move-to-root when child draft failed to flush.
+    updateSpy.mockRejectedValueOnce(new Error('Storage write failed again'));
+    await expect(store.getState().deleteFolder(folder.id, 'move-to-root')).rejects.toBeInstanceOf(
+      UnsavedDraftError,
+    );
+    expect(store.getState().folders).toHaveLength(1);
+
+    // Explicit confirmation allows folder deletion.
+    updateSpy.mockRejectedValueOnce(new Error('Still failing'));
+    await store.getState().deleteFolder(folder.id, 'move-to-trash', { forceDiscardUnsaved: true });
+    expect(store.getState().folders).toHaveLength(0);
+    expect(store.getState().trashedNotes.map((n) => n.id)).toContain(childNote.id);
+  });
+
+  it('R06: blocks rapid selectNote and note mutations when flush fails, preserving active draft until retry or explicit switch', async () => {
+    const store = createWorkspaceStore({ autosaveDebounceMs: 500 });
+    await store.getState().initialize();
+
+    const noteA = await store.getState().createNote(null);
+    const noteB = await store.getState().createNote(null);
+    await store.getState().selectNote(noteA.id);
+
+    const updateSpy = vi
+      .spyOn(noteRepository, 'updateContent')
+      .mockRejectedValue(new Error('Temporary storage lock'));
+
+    store.getState().updateActiveDraft({ content: '快速切换时的未保存内容' });
+
+    // Rapid switch to noteB is blocked to keep save error & draft visible.
+    await expect(store.getState().selectNote(noteB.id)).rejects.toSatisfy(
+      (error: unknown) =>
+        error instanceof UnsavedDraftError &&
+        error.operation === 'select-note' &&
+        error.failedNoteIds.includes(noteA.id),
+    );
+    expect(store.getState().activeNoteId).toBe(noteA.id);
+    expect(store.getState().drafts[noteA.id]?.content).toBe('快速切换时的未保存内容');
+
+    // Mutating operations (rename/move/pin) must also block instead of masking save failure as 'saved'.
+    await expect(store.getState().renameNote(noteA.id, '新标题')).rejects.toBeInstanceOf(
+      UnsavedDraftError,
+    );
+    await expect(store.getState().togglePinNote(noteA.id)).rejects.toBeInstanceOf(
+      UnsavedDraftError,
+    );
+    expect(store.getState().saveStatusByNoteId[noteA.id]).toBe('error');
+
+    // Explicit forceSwitchOnSaveError switches active note while still keeping noteA draft in memory.
+    await store.getState().selectNote(noteB.id, { forceSwitchOnSaveError: true });
+    expect(store.getState().activeNoteId).toBe(noteB.id);
+    expect(store.getState().drafts[noteA.id]?.content).toBe('快速切换时的未保存内容');
+    expect(store.getState().saveStatusByNoteId[noteA.id]).toBe('error');
+
+    // Once storage recovers, returning and retrying saves cleanly.
+    updateSpy.mockRestore();
+    await store.getState().selectNote(noteA.id);
+    await expect(store.getState().retrySaveActiveNote()).resolves.toBe(true);
+    await expect(noteRepository.getById(noteA.id)).resolves.toMatchObject({
+      content: '快速切换时的未保存内容',
+    });
+  });
+
+  it('R05: coordinates external import prepare/lock/complete and rejects prepare when draft flush fails', async () => {
+    const store = createWorkspaceStore({ autosaveDebounceMs: 500 });
+    await store.getState().initialize();
+
+    const note = await store.getState().createNote(null);
+    store.getState().updateActiveDraft({ title: '导入前未落盘标题', content: '导入前未落盘正文' });
+
+    // If flush fails during prepare, import must be rejected and draft preserved.
+    const failSpy = vi
+      .spyOn(noteRepository, 'updateContent')
+      .mockRejectedValueOnce(new Error('Storage busy'));
+    const failedPrep = await store.getState().prepareExternalImport('import-1');
+    expect(failedPrep.ok).toBe(false);
+    expect(store.getState().externalImportInProgress).toBe(false);
+    expect(store.getState().drafts[note.id]?.content).toBe('导入前未落盘正文');
+    failSpy.mockRestore();
+
+    // When storage is healthy, prepare flushes draft and pauses new writes.
+    const okPrep = await store.getState().prepareExternalImport('import-2');
+    expect(okPrep).toEqual({ ok: true, flushed: true });
+    expect(store.getState().externalImportInProgress).toBe(true);
+
+    const flushed = await noteRepository.getById(note.id);
+    expect(flushed?.content).toBe('导入前未落盘正文');
+
+    // Draft updates during import window are ignored so stale writes cannot race the import.
+    store.getState().updateActiveDraft({ content: '导入期间不应写入的脏数据' });
+    expect(store.getState().drafts[note.id]).toBeUndefined();
+
+    // Simulate Options updating storage externally, then completing import.
+    await noteRepository.updateContent(note.id, { content: '外部导入覆盖后的正文' });
+    const prevGen = store.getState().syncGeneration;
+    await store.getState().completeExternalImport('import-2');
+
+    expect(store.getState().externalImportInProgress).toBe(false);
+    expect(store.getState().syncGeneration).toBe(prevGen + 1);
+    expect(store.getState().notes.find((item) => item.id === note.id)?.content).toBe(
+      '外部导入覆盖后的正文',
+    );
   });
 });

@@ -1,14 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
-import { BackupValidationError, createBackupRepository } from '@/repositories/backupRepository';
+import {
+  BackupImportError,
+  BackupValidationError,
+  createBackupRepository,
+} from '@/repositories/backupRepository';
 import { createFolderRepository } from '@/repositories/folderRepository';
 import { createNoteRepository } from '@/repositories/noteRepository';
+import { createChromeLocalStorageClient } from '@/repositories/storageClient';
 import {
   createWorkspacePrefsRepository,
   META_KEY,
   PREFS_KEY,
 } from '@/repositories/workspacePrefsRepository';
 import { SCHEMA_VERSION, type BackupPayload } from '@/schemas/notes';
+import type { StorageClient } from '@/types/storage';
 
 describe('backupRepository and workspacePrefsRepository', () => {
   const folderRepository = createFolderRepository();
@@ -357,5 +363,284 @@ describe('backupRepository and workspacePrefsRepository', () => {
     const recoveredMeta = await prefsRepository.ensureSchemaMeta();
     expect(recoveredMeta.schemaVersion).toBe(SCHEMA_VERSION);
     expect(warnSpy).toHaveBeenCalled();
+  });
+
+  it('R04: writes incoming data BEFORE removing obsolete keys during replace import', async () => {
+    const baseClient = createChromeLocalStorageClient();
+    const operationLog: string[] = [];
+    const trackedClient: StorageClient = {
+      ...baseClient,
+      async setMany(entries) {
+        operationLog.push('setMany');
+        return baseClient.setMany(entries);
+      },
+      async remove(keys) {
+        operationLog.push('remove');
+        return baseClient.remove(keys);
+      },
+      async clearByPrefix(prefix) {
+        operationLog.push(`clearByPrefix:${prefix}`);
+        return baseClient.clearByPrefix(prefix);
+      },
+    };
+
+    const repo = createBackupRepository(trackedClient);
+    const oldFolder = await folderRepository.create({ name: '旧目录' });
+    await noteRepository.create({ title: '旧笔记', folderId: oldFolder.id });
+
+    const now = '2026-12-19T14:00:00.000Z';
+    const incomingPayload: BackupPayload = {
+      app: 'SideMemo',
+      schemaVersion: 1,
+      exportedAt: now,
+      folders: [
+        {
+          id: crypto.randomUUID(),
+          name: '新目录',
+          sortOrder: 0,
+          createdAt: now,
+          updatedAt: now,
+          deletedAt: null,
+        },
+      ],
+      notes: [
+        {
+          id: crypto.randomUUID(),
+          folderId: null,
+          title: '新笔记',
+          content: '新正文',
+          pinned: false,
+          createdAt: now,
+          updatedAt: now,
+          revision: 1,
+          deletedAt: null,
+        },
+      ],
+    };
+
+    await repo.importBackup(incomingPayload, 'replace');
+    expect(operationLog).toEqual(['setMany', 'remove']);
+  });
+
+  it('R04 fault injection: preserves existing data intact when replace setMany fails due to quota exceeded', async () => {
+    const baseClient = createChromeLocalStorageClient();
+    const existingFolder = await folderRepository.create({ name: '现有重要目录' });
+    const existingNote = await noteRepository.create({
+      title: '现有重要笔记',
+      content: '绝不能在配额不足时被提前清空',
+      folderId: existingFolder.id,
+    });
+
+    const removeSpy = vi.spyOn(baseClient, 'remove');
+    const faultyClient: StorageClient = {
+      ...baseClient,
+      async setMany() {
+        throw new Error('QUOTA_BYTES quota exceeded');
+      },
+    };
+
+    const repo = createBackupRepository(faultyClient);
+    const now = '2026-12-19T15:00:00.000Z';
+    const incomingPayload: BackupPayload = {
+      app: 'SideMemo',
+      schemaVersion: 1,
+      exportedAt: now,
+      folders: [],
+      notes: [
+        {
+          id: crypto.randomUUID(),
+          folderId: null,
+          title: '过大备份笔记',
+          content: 'x'.repeat(1024),
+          pinned: false,
+          createdAt: now,
+          updatedAt: now,
+          revision: 1,
+          deletedAt: null,
+        },
+      ],
+    };
+
+    await expect(repo.importBackup(incomingPayload, 'replace')).rejects.toSatisfy(
+      (error: unknown) =>
+        error instanceof BackupImportError &&
+        error.code === 'WRITE_FAILED' &&
+        error.recovered === true &&
+        error.message.includes('已保留原有数据'),
+    );
+
+    // Existing keys were never deleted before setMany failed.
+    expect(removeSpy).not.toHaveBeenCalled();
+    const folders = await folderRepository.list({ includeDeleted: true });
+    const notes = await noteRepository.list({ includeDeleted: true });
+    expect(folders.map((f) => f.id)).toEqual([existingFolder.id]);
+    expect(notes.map((n) => n.id)).toEqual([existingNote.id]);
+    expect(notes[0]?.content).toBe('绝不能在配额不足时被提前清空');
+  });
+
+  it('R04 fault injection: rolls back partially written entries when setMany partially fails', async () => {
+    const baseClient = createChromeLocalStorageClient();
+    const existingNote = await noteRepository.create({
+      title: '原始笔记',
+      content: '原始内容必须恢复',
+    });
+
+    let failFirstSetMany = true;
+    const partialFailClient: StorageClient = {
+      ...baseClient,
+      async setMany(entries) {
+        if (failFirstSetMany) {
+          failFirstSetMany = false;
+          // Simulate non-atomic partial write of both an overlapping key and a brand-new key before failing
+          await baseClient.setMany(entries);
+          throw new Error('Simulated mid-write I/O error');
+        }
+        return baseClient.setMany(entries);
+      },
+    };
+
+    const repo = createBackupRepository(partialFailClient);
+    const now = '2026-12-19T15:00:00.000Z';
+    const extraNewId = crypto.randomUUID();
+    const incomingPayload: BackupPayload = {
+      app: 'SideMemo',
+      schemaVersion: 1,
+      exportedAt: now,
+      folders: [],
+      notes: [
+        {
+          ...existingNote,
+          title: '被覆盖一半的标题',
+          content: '被覆盖一半的正文',
+          updatedAt: now,
+          revision: 2,
+        },
+        {
+          id: extraNewId,
+          folderId: null,
+          title: '多写入的新笔记',
+          content: '应被回滚删除',
+          pinned: false,
+          createdAt: now,
+          updatedAt: now,
+          revision: 1,
+          deletedAt: null,
+        },
+      ],
+    };
+
+    await expect(repo.importBackup(incomingPayload, 'replace')).rejects.toSatisfy(
+      (error: unknown) =>
+        error instanceof BackupImportError &&
+        error.code === 'WRITE_FAILED' &&
+        error.recovered === true,
+    );
+
+    const notes = await noteRepository.list({ includeDeleted: true });
+    expect(notes).toHaveLength(1);
+    expect(notes[0]?.id).toBe(existingNote.id);
+    expect(notes[0]?.title).toBe('原始笔记');
+    expect(notes[0]?.content).toBe('原始内容必须恢复');
+  });
+
+  it('R04 fault injection: rolls back to original snapshot when obsolete cleanup remove fails', async () => {
+    const baseClient = createChromeLocalStorageClient();
+    const existingFolder = await folderRepository.create({ name: '旧目录' });
+    const existingNote = await noteRepository.create({
+      title: '旧笔记',
+      content: '清理失败时应完整恢复',
+      folderId: existingFolder.id,
+    });
+
+    let failFirstRemove = true;
+    const removeFailClient: StorageClient = {
+      ...baseClient,
+      async remove(keys) {
+        if (failFirstRemove) {
+          failFirstRemove = false;
+          throw new Error('Simulated cleanup remove error');
+        }
+        return baseClient.remove(keys);
+      },
+    };
+
+    const repo = createBackupRepository(removeFailClient);
+    const now = '2026-12-19T15:30:00.000Z';
+    const incomingPayload: BackupPayload = {
+      app: 'SideMemo',
+      schemaVersion: 1,
+      exportedAt: now,
+      folders: [],
+      notes: [
+        {
+          id: crypto.randomUUID(),
+          folderId: null,
+          title: '新备份笔记',
+          content: '不应残留',
+          pinned: false,
+          createdAt: now,
+          updatedAt: now,
+          revision: 1,
+          deletedAt: null,
+        },
+      ],
+    };
+
+    await expect(repo.importBackup(incomingPayload, 'replace')).rejects.toSatisfy(
+      (error: unknown) =>
+        error instanceof BackupImportError &&
+        error.code === 'CLEANUP_FAILED' &&
+        error.recovered === true &&
+        error.message.includes('已自动回滚并恢复原有数据'),
+    );
+
+    const folders = await folderRepository.list({ includeDeleted: true });
+    const notes = await noteRepository.list({ includeDeleted: true });
+    expect(folders.map((f) => f.id)).toEqual([existingFolder.id]);
+    expect(notes.map((n) => n.id)).toEqual([existingNote.id]);
+    expect(notes[0]?.content).toBe('清理失败时应完整恢复');
+  });
+
+  it('R04 fault injection: reports ROLLBACK_FAILED when both cleanup and rollback fail', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const baseClient = createChromeLocalStorageClient();
+    await noteRepository.create({ title: '旧笔记', content: '旧内容' });
+
+    const brokenRemoveClient: StorageClient = {
+      ...baseClient,
+      async remove() {
+        throw new Error('Persistent storage removal failure');
+      },
+    };
+
+    const repo = createBackupRepository(brokenRemoveClient);
+    const now = '2026-12-19T16:00:00.000Z';
+    const incomingPayload: BackupPayload = {
+      app: 'SideMemo',
+      schemaVersion: 1,
+      exportedAt: now,
+      folders: [],
+      notes: [
+        {
+          id: crypto.randomUUID(),
+          folderId: null,
+          title: '新笔记',
+          content: '新内容',
+          pinned: false,
+          createdAt: now,
+          updatedAt: now,
+          revision: 1,
+          deletedAt: null,
+        },
+      ],
+    };
+
+    await expect(repo.importBackup(incomingPayload, 'replace')).rejects.toSatisfy(
+      (error: unknown) =>
+        error instanceof BackupImportError &&
+        error.code === 'ROLLBACK_FAILED' &&
+        error.recovered === false,
+    );
+    expect(errorSpy).toHaveBeenCalled();
   });
 });

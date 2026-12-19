@@ -1,6 +1,15 @@
+import type { BackupImportMode } from '@/repositories/backupRepository';
 import type { StorageProbeRecord } from '@/types/storage';
 
 export type RuntimeRequest = { type: 'PING_BACKGROUND' } | { type: 'READ_STORAGE_PROBE' };
+
+export type WorkspaceImportSyncMessage =
+  | { type: 'WORKSPACE_IMPORT_PREPARE'; importId: string; mode: BackupImportMode }
+  | { type: 'WORKSPACE_IMPORT_COMPLETED'; importId: string; mode: BackupImportMode }
+  | { type: 'WORKSPACE_IMPORT_ABORTED'; importId: string };
+
+export type WorkspaceImportPrepareResponse =
+  { ok: true; flushed: true } | { ok: false; reason: 'FLUSH_FAILED'; error: string };
 
 export interface PingBackgroundResponse {
   ok: true;
