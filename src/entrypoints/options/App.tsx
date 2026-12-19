@@ -32,12 +32,14 @@ function readExtensionMetadata() {
 export default function App() {
   const [probeRecord, setProbeRecord] = useState<StorageProbeRecord | null>(null);
   const [keyCount, setKeyCount] = useState(0);
+  const [probeError, setProbeError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   const metadata = readExtensionMetadata();
 
   const refreshProbe = useCallback(async () => {
     setLoading(true);
+    setProbeError(null);
     try {
       const [record, count] = await Promise.all([
         storageProbeRepository.read(),
@@ -45,6 +47,8 @@ export default function App() {
       ]);
       setProbeRecord(record);
       setKeyCount(count);
+    } catch (error: unknown) {
+      setProbeError(error instanceof Error ? error.message : String(error));
     } finally {
       setLoading(false);
     }
@@ -57,10 +61,13 @@ export default function App() {
         if (!cancelled) {
           setProbeRecord(record);
           setKeyCount(count);
+          setProbeError(null);
         }
       })
-      .catch(() => {
-        // Handled by manual refresh if storage is temporarily unavailable
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setProbeError(error instanceof Error ? error.message : String(error));
+        }
       });
     return () => {
       cancelled = true;
@@ -153,6 +160,16 @@ export default function App() {
               )}
             </Descriptions.Item>
           </Descriptions>
+          {probeError && (
+            <Alert
+              type="error"
+              showIcon
+              title="Failed to read storage probe status"
+              description={probeError}
+              className={styles.probeAlert}
+              data-testid="options-probe-error"
+            />
+          )}
         </Card>
 
         <Alert

@@ -1,6 +1,16 @@
 import { browser } from 'wxt/browser';
 import type { StorageClient } from '@/types/storage';
 
+const SAFE_CLEAR_PREFIX_PATTERN = /^sidememo:[a-z0-9_-]+(?::[a-z0-9_-]+)*:$/;
+
+function assertValidClearPrefix(prefix: string): void {
+  if (!SAFE_CLEAR_PREFIX_PATTERN.test(prefix)) {
+    throw new Error(
+      `Invalid storage namespace prefix "${prefix}". Prefix must match "sidememo:<namespace>:" with non-empty segments.`,
+    );
+  }
+}
+
 /**
  * Minimal Chrome Storage API (local area) boundary.
  * Keeps browser.storage access isolated behind a narrow interface
@@ -40,6 +50,7 @@ export function createChromeLocalStorageClient(): StorageClient {
     },
 
     async clearByPrefix(prefix: string): Promise<number> {
+      assertValidClearPrefix(prefix);
       const matched = await this.getByPrefix(prefix);
       const keys = Object.keys(matched);
       if (keys.length === 0) {

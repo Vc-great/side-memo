@@ -4,8 +4,8 @@ import type { StorageClient, StorageProbeRecord } from '@/types/storage';
 export const STORAGE_PROBE_NAMESPACE = 'sidememo:phase1:probe:';
 export const STORAGE_PROBE_KEY = `${STORAGE_PROBE_NAMESPACE}record`;
 
-function isStorageProbeRecord(value: unknown): value is StorageProbeRecord {
-  if (typeof value !== 'object' || value === null) {
+export function isStorageProbeRecord(value: unknown): value is StorageProbeRecord {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return false;
   }
   const candidate = value as Record<string, unknown>;
