@@ -18,7 +18,7 @@ SideMemo 采用分阶段迭代方式推进，每个阶段严格聚焦明确的�
 
 ---
 
-## Phase 2A：笔记核心功能（当前阶段）
+## Phase 2A：笔记核心功能（已完成，PR #2 已合并）
 
 **目标**：交付日常可用、本地优先（Local-first）、在窄宽侧边栏下均顺手的 Markdown 侧边栏笔记工作区，同时为 Phase 2B 多设备同步预留干净的数据模型边界。
 
@@ -32,18 +32,15 @@ SideMemo 采用分阶段迭代方式推进，每个阶段严格聚焦明确的�
 
 ---
 
-## Phase 2B：多设备云同步（下一阶段规划，本阶段不实现）
+## Phase 2B V1：Dropbox 云端备份与恢复（当前阶段）
 
-**目标**：在严格保持**默认本地优先、离线可用、同步完全可选**的前提下，为个人多设备用户提供自主掌控的跨设备笔记同步能力。
+**目标**：在严格保持**默认本地优先、离线可用、云端备份完全可选**的前提下，交付轻量、可靠、零配置负担的 Dropbox 专属应用目录云端备份与恢复能力。
 
-> **范围声明**：Phase 2B 属于下一阶段规划，**未在 Phase 2A 中实现**；Phase 2A 保持 100% 本地离线与最小权限（仅 `sidePanel` + `storage`）。
-
-- **优先评估的主同步方案：GitHub 私有数据仓库（GitHub Private Repository）**
-  - 以用户自有 GitHub 私有仓库作为首选同步后端，数据归属权完全由用户掌控，天然具备版本历史与透明度。
-  - 充分复用 Phase 2A 已经预留的数据同步前置字段（稳定全局 `UUID`、软删除墓碑 `deletedAt`、单调递增 `revision`、UTC `updatedAt` 与独立实体分键），设计增量拉取/推送与冲突解决策略（如保留冲突副本或按版本合并，防止已删笔记“复活”）。
-- **权限与安全评审门禁**：
-  - 严格采用最小权限原则，评估仅在用户主动启用同步时按需申请最小范围的 `optional_host_permissions` 或授权流程，未经人工评审确认不新增任何默认权限。
-  - 未启用同步时零网络请求，彻底保持 Phase 2A 的本地隐私边界。
+- 复用 Phase 2B T1 技术验证（PR #4，`spike/phase-2b-dropbox`）成果：OAuth 2.0 Authorization Code + PKCE（S256）、`optional_permissions: ["identity"]`、零 `host_permissions`、零 `client_secret`、Dropbox App Folder 最小 3 项 Scope 与 Singleflight Token 自动刷新。
+- 固定写入应用专属路径 `/sidememo-backup-v1.json`（独立 `CloudBackupEnvelopeSchema` + 复用 `BackupPayloadSchema`），明文 JSON 存储并在界面明确隐私边界；不写入 Token、OAuth 配置或临时草稿。
+- 实现单主设备自动写入与他设备手动恢复：首次连接检测已有云端备份绝不自动覆盖；5 秒防抖自动备份 + 跨页面严格串行锁 + 启动 SHA-256 指纹对账（覆盖侧边栏重开与 Chrome 退出重启补做）；更新写入严格使用 `WriteMode.update(expectedRev)` + `autorename: false` + `strict_conflict: true` 防冲突覆盖。
+- 复用 Phase 2A `backupRepository` 与 `workspaceImportSync` 实现合并恢复（默认）与覆盖恢复（二次确认 + 持久化恢复快照 + 跨页面只读锁），恢复期间及恢复完成后暂停自动备份。
+- 在 Options 页面交付正式「云端备份」卡片（不暴露 App Key、Redirect URI、Token、`rev` 或 HTTP 状态码等技术参数），并在 Side Panel 底部清晰区分「本地已保存」与云端备份状态（未连接时不展示云端状态）。
 
 ---
 

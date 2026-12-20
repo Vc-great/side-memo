@@ -2,10 +2,10 @@
 
 SideMemo 是一个轻量级、本地优先（Local-first）的开源 Chrome 侧边栏笔记扩展，基于 Manifest V3 与 WXT 构建。
 
-> **当前阶段：Phase 2A（笔记核心功能）**
-> 本阶段已交付完整的本地离线 Markdown 笔记工作区：严格二级文件树、类 Typora 所见即所得（WYSIWYG）Milkdown Crepe 编辑器、防竞态自动保存、全局搜索、回收站与恢复、Options JSON 备份恢复与单篇 Markdown（`.md`）导出，以及覆盖 `320–1600px` 的实时响应式布局。多设备云同步已规划至下一阶段 **Phase 2B**（本阶段未实现，保持 100% 本地离线）。
+> **当前阶段：Phase 2B V1（Dropbox 云端备份与恢复）**
+> 本阶段在保持本地优先（Local-first）核心架构不变的前提下，正式交付可选的 Dropbox 专属应用目录云端备份与恢复能力：OAuth 2.0 + PKCE 授权、Singleflight Token 自动刷新、5 秒防抖自动备份与启动指纹对账、Dropbox `rev` 条件写入冲突保护、合并/覆盖云端恢复与 Side Panel 底部状态反馈。未连接 Dropbox 时保持 100% 本地离线与零网络请求。
 
-## 核心功能（Phase 2A）
+## 核心功能（Phase 2A + Phase 2B V1）
 
 - **严格二级文件树**：根目录支持一级文件夹与根目录笔记，文件夹下仅支持二级笔记（禁止多级嵌套）；支持目录新建/重命名/删除（非空目录默认将子笔记移回根目录防误删）、笔记新建/置顶/移动、展开状态与上次打开笔记自动恢复。
 - **所见即所得 Markdown 编辑器**：基于 Milkdown Crepe（`CrepeBuilder`）构建，支持 CommonMark + GFM（标题、列表、任务列表、引用、表格、15 种精选语言代码块语法高亮）、选区悬浮格式化工具栏、中文界面标签与 Markdown 源码视图切换，并以纯 Markdown 字符串作为唯一持久化格式（`preserveSource: true`）。
@@ -13,12 +13,13 @@ SideMemo 是一个轻量级、本地优先（Local-first）的开源 Chrome 侧�
 - **全局实时搜索**：同时匹配标题与正文，结果直接展示所属目录名称与正文摘要，点击即可定位编辑。
 - **简易回收站与防孤儿恢复**：删除笔记软删除进入回收站，支持恢复（若原目录已删则自动回退至根目录）、单条彻底删除与清空回收站。
 - **备份恢复与导出**：支持侧边栏单篇导出 `.md` 文件；Options 页面提供全量 JSON 备份导出、导入前严格 Schema 校验与摘要预览，以及“合并导入 / 覆盖导入”双模式显式确认。
-- **全宽度响应式与最小权限**：实时适配 `320–479px`（窄屏单栏）、`480–767px`（常规单栏）与 `768–1600px`（宽屏左右分栏），拖动跨断点不卸载编辑器、不丢失草稿；仅声明 `sidePanel` 与 `storage` 两项最小权限，零远程代码、零外部 CDN/字体、零遥测。
+- **Dropbox 云端备份与恢复（可选，Phase 2B V1）**：通过 OAuth 2.0 + PKCE（S256）连接用户自有 Dropbox App Folder（`/sidememo-backup-v1.json`），支持自动备份（5 秒防抖 + 跨页面串行 + 启动一致性对账）、立即备份、`WriteMode.update(expectedRev)` 版本冲突保护、其他设备备份读取/恢复与显式主设备接管，以及 Side Panel 底部简洁云端状态反馈；断开连接绝不删除本地笔记或云端备份文件。
+- **全宽度响应式与最小权限**：实时适配 `320–479px`（窄屏单栏）、`480–767px`（常规单栏）与 `768–1600px`（宽屏左右分栏），拖动跨断点不卸载编辑器、不丢失草稿；仅声明 `sidePanel` 与 `storage` 两项默认权限，按需申请 `optional_permissions: ["identity"]`，零 `host_permissions`、零远程代码、零遥测。
 
 ## 技术栈
 
 - **扩展框架**：WXT（官方 React + TypeScript 模板）
-- **扩展规范**：Chrome Manifest V3（仅 `sidePanel` + `storage` 最小权限）
+- **扩展规范**：Chrome Manifest V3（默认仅 `sidePanel` + `storage`，可选权限 `identity`，零 `host_permissions`）
 - **前端框架**：React 19 + TypeScript（`strict` 模式）
 - **状态管理与数据校验**：Zustand v5 + Zod v4
 - **Markdown 编辑器**：Milkdown Crepe（`@milkdown/crepe` `CrepeBuilder` 按需组合 8 项核心特性 + 15 种精选按需加载 CodeMirror 6 语言包）
@@ -87,11 +88,12 @@ side-memo/
 │   ├── features/
 │   │   ├── autosave/          # 防抖与单笔记串行写入自动保存协调器
 │   │   ├── backup/            # Options 本地 JSON 备份导出与导入确认面板
+│   │   ├── cloudBackup/       # Phase 2B Dropbox OAuth PKCE、API 客户端、协调器与 Options 云端备份 UI
 │   │   ├── editor/            # Milkdown Crepe WYSIWYG 编辑器、中文词条、精选语言与链接安全
 │   │   └── tree/              # 二级文件树、全局搜索、笔记条目、弹窗与回收站面板
-│   ├── repositories/          # Chrome Storage 访问边界（文件夹、笔记、偏好、备份与诊断仓储）
-│   ├── schemas/               # Zod v4 实体 Schema 与备份信封校验
-│   ├── services/              # 跨入口 Runtime 消息封装与响应守卫
+│   ├── repositories/          # Chrome Storage 访问边界（文件夹、笔记、偏好、备份、云端状态与诊断仓储）
+│   ├── schemas/               # Zod v4 实体 Schema、本地备份信封与云端备份信封校验
+│   ├── services/              # 跨入口 Runtime 消息封装、外部导入同步锁与云端草稿刷盘桥接
 │   ├── stores/                # Zustand v5 工作区状态管理（workspaceStore）
 │   ├── styles/                # 全局样式、CSS 变量与统一 Ant Design 主题配置
 │   ├── types/                 # 共享 TypeScript 协议与存储类型定义
@@ -115,9 +117,12 @@ side-memo/
 - [系统架构说明](docs/architecture.md)
 - [分阶段开发路线](docs/roadmap.md)
 - [Phase 2A 产品与技术设计文档](docs/design/phase-2a-product-design.md)
+- [Phase 2B 产品与技术设计文档](docs/design/phase-2b-product-design.md)
 - [开发与 Agent 协作规范](AGENTS.md)
 - [Phase 1 验收报告](docs/reports/phase-1-acceptance.md)
 - [Phase 2A 验收报告](docs/reports/phase-2a-acceptance.md)
+- [Phase 2B T1 Dropbox 技术验证报告](docs/reports/phase-2b-t1-dropbox-spike.md)
+- [Phase 2B V1 验收报告](docs/reports/phase-2b-acceptance.md)
 
 ## 开源协议
 

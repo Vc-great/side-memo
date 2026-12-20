@@ -12,10 +12,10 @@ SideMemo 采用单仓库、按职责分层的 WXT + React + TypeScript 架构，
 - `src/entrypoints/sidepanel/`：侧边栏主界面入口。承载笔记工作区主壳（二级文件树 + 懒加载 WYSIWYG Markdown 编辑器 + 自动保存状态栏），实时适配窄屏（320–479px）、常规（480–767px）到宽屏（768px 及以上，最高验证至 1600px）。
 - `src/entrypoints/options/`：独立设置页面（`open_in_tab: true`）。承载本地 JSON 备份导出/导入确认流、扩展运行摘要与只读存储诊断信息。
 - `src/components/`：跨页面复用的通用展示/交互组件，样式统一使用 CSS Modules（`*.module.css`）。
-- `src/features/`：按业务领域组织的独立功能模块，包括 `autosave/`（防抖与单笔记串行写入协调器）、`backup/`（JSON 备份恢复面板）、`editor/`（Milkdown Crepe 编辑器集成、中文词条、精选语言与链接安全校验）、`tree/`（二级文件树、搜索、弹窗与回收站面板）。
-- `src/repositories/`：本地数据持久化边界。所有对 `chrome.storage` / `browser.storage` 的读写必须通过本层封装（`storageClient`、`folderRepository`、`noteRepository`、`workspacePrefsRepository`、`backupRepository` 等），禁止在 UI 组件中散落原始存储调用。
-- `src/schemas/`：Zod v4 数据契约与运行时校验（如 `src/schemas/notes.ts`），作为持久化实体与备份信封的单一类型来源。
-- `src/services/`：跨入口通信与浏览器能力桥接（如 `runtimeBridge.ts` 的运行时类型守卫、`workspaceImportSync.ts` 的 Options 与 Side Panel 跨页面导入一致性协调）。
+- `src/features/`：按业务领域组织的独立功能模块，包括 `autosave/`（防抖与单笔记串行写入协调器）、`backup/`（JSON 备份恢复面板）、`cloudBackup/`（Phase 2B Dropbox OAuth PKCE、API 客户端、自动备份协调器与 Options 云端备份 UI）、`editor/`（Milkdown Crepe 编辑器集成、中文词条、精选语言与链接安全校验）、`tree/`（二级文件树、搜索、弹窗与回收站面板）。
+- `src/repositories/`：本地数据持久化边界。所有对 `chrome.storage` / `browser.storage` 的读写必须通过本层封装（`storageClient`、`folderRepository`、`noteRepository`、`workspacePrefsRepository`、`backupRepository`、`cloudBackupRepository` 等），禁止在 UI 组件中散落原始存储调用。
+- `src/schemas/`：Zod v4 数据契约与运行时校验（如 `src/schemas/notes.ts`、`src/schemas/cloudBackup.ts`），作为持久化实体、本地备份与云端备份信封的单一类型来源。
+- `src/services/`：跨入口通信与浏览器能力桥接（如 `runtimeBridge.ts` 的运行时类型守卫、`workspaceImportSync.ts` 的 Options 与 Side Panel 跨页面导入一致性协调、`cloudBackupBridge.ts` 的云端状态监听与跨页面草稿刷盘协调）。
 - `src/stores/`：Zustand v5 前端状态管理（如 `workspaceStore.ts`），统一托管活跃数据、草稿缓存、搜索过滤、保存状态与自动保存调度。
 - `src/styles/`：全局 CSS reset / CSS 变量与 Ant Design `ThemeConfig` 配置。
 - `src/types/`：纯 TypeScript 类型与协议定义。
@@ -53,15 +53,16 @@ SideMemo 采用单仓库、按职责分层的 WXT + React + TypeScript 架构，
 
 ## 4. 最小权限原则
 
-- Phase 1 与 Phase 2A 均严格仅允许声明 `sidePanel` 与 `storage` 两项权限。
-- 禁止声明 `tabs`、`scripting`、`contextMenus`、`<all_urls>` 或多余的 `host_permissions`。
-- 任何后续阶段（如 Phase 2B 可选云同步或 Phase 4 网页收藏）若确需新增 Manifest 权限，**必须先在设计说明/PR 中阐明业务必要性、影响范围与是否可使用 `optional_permissions`，获得人工确认后方可添加**。
+- Phase 1 与 Phase 2A 默认仅声明 `sidePanel` 与 `storage` 两项权限；Phase 2B V1 沿用默认权限不变，并仅新增经过 T1 验证的 `optional_permissions: ["identity"]`（仅在用户主动连接 Dropbox 时按需申请），保持零 `host_permissions` 与零 `optional_host_permissions`。
+- 禁止声明 `tabs`、`scripting`、`contextMenus`、`<all_urls>` 或多余的 `host_permissions`；Dropbox 权限严格限定于 App Folder 最小 3 项 Scope（`files.metadata.read`、`files.content.read`、`files.content.write`），严禁扩大至 Full Dropbox。
+- 任何后续阶段（如 Phase 4 网页收藏）若确需新增 Manifest 权限，**必须先在设计说明/PR 中阐明业务必要性、影响范围与是否可使用 `optional_permissions`，获得人工确认后方可添加**。
 
 ## 5. 本地数据安全原则
 
 - **本地优先（Local-first）**：用户数据默认仅存储在本机浏览器存储中，完全支持离线使用。
 - **命名空间隔离与前缀白名单**：
-  - 正式业务命名空间统一位于 `sidememo:v1:` 下并按实体独立分键：`sidememo:v1:folders:<uuid>`、`sidememo:v1:notes:<uuid>`、`sidememo:v1:meta:schema`、`sidememo:v1:prefs:workspace`。
+  - 正式业务命名空间统一位于 `sidememo:v1:` 下并按实体独立分键：`sidememo:v1:folders:<uuid>`、`sidememo:v1:notes:<uuid>`、`sidememo:v1:meta:schema`、`sidememo:v1:prefs:workspace`；Phase 2B 云端备份状态与凭据隔离在 `sidememo:v1:cloud:*` 下（`device-id`、`dropbox:session`、`dropbox:state`、`backup-lock`），严禁写入 `chrome.storage.sync`、业务备份 JSON、诊断日志或界面展示。
+  - Dropbox 云端更新必须使用 `WriteMode.update(expectedRev)` + `autorename: false` + `strict_conflict: true`，严禁自动降级为 `overwrite`、严禁静默覆盖已有云端文件或未来版本文件，严禁在客户端代码中出现 `client_secret`。
   - Phase 1 诊断探针隔离在 `sidememo:phase1:probe:`，与业务数据物理隔离。
   - 所有清理逻辑必须通过 `StorageClient.clearByPrefix` 的严格前缀白名单执行，绝不能调用无过滤的 `storage.local.clear()` 误删用户数据。
 - **防御性读取与严格 Schema 校验**：所有业务实体与导入备份均使用 Zod v4（`src/schemas/notes.ts`）做运行时结构校验（含严格禁止文件夹 `parentId` 嵌套）；读取单条损坏记录时记录告警并安全跳过，避免破坏整个工作区渲染。
