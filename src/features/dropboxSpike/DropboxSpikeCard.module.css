@@ -1,0 +1,144 @@
+.cardBody {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.brandRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.brandTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.noteText {
+  font-size: var(--sm-font-size-secondary);
+  color: var(--sm-text-muted);
+}
+
+.configBox {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid var(--sm-border);
+  background-color: var(--sm-bg);
+}
+
+.fieldGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.fieldLabel {
+  font-size: var(--sm-font-size-secondary);
+  font-weight: 500;
+  color: var(--sm-text);
+}
+
+.inlineRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.redirectCode {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: var(--sm-font-size-secondary);
+  word-break: break-all;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--sm-border);
+  background-color: var(--sm-surface);
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: var(--sm-font-size-secondary);
+  word-break: break-all;
+}
+
+.actionGroup {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.logSection {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.logHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.logTitle {
+  font-weight: 600;
+  font-size: var(--sm-font-size-body);
+}
+
+.logList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 300px;
+  overflow-y: auto;
+  min-width: 0;
+}
+
+.logItem {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--sm-border);
+  background-color: var(--sm-bg);
+  min-width: 0;
+}
+
+.logMetaRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--sm-font-size-secondary);
+}
+
+.logSummary {
+  font-size: var(--sm-font-size-secondary);
+  color: var(--sm-text);
+  word-break: break-word;
+}
+
+.emptyLogs {
+  padding: 12px;
+  text-align: center;
+  font-size: var(--sm-font-size-secondary);
+  color: var(--sm-text-muted);
+  border: 1px dashed var(--sm-border);
+  border-radius: 6px;
+}
