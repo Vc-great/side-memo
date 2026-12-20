@@ -127,13 +127,16 @@ SideMemo 采用**严格二级文件树模型**，兼顾窄侧边栏可读性与�
 
 所有本地持久化读写均经由 `src/repositories/storageClient.ts`（封装 `wxt/browser` 的 `browser.storage.local`），严禁在 UI 中直接操作原始存储 API。
 
-| 键 / 前缀                     | 对应仓储                   | 用途                                               |
-| ----------------------------- | -------------------------- | -------------------------------------------------- |
-| `sidememo:v1:folders:<uuid>`  | `folderRepository`         | 一级文件夹独立记录，修改单个目录不影响其他键       |
-| `sidememo:v1:notes:<uuid>`    | `noteRepository`           | 笔记独立记录，自动保存仅写单键，避免全量写放大     |
-| `sidememo:v1:meta:schema`     | `workspacePrefsRepository` | 存储结构元信息（`schemaVersion: 1`）               |
-| `sidememo:v1:prefs:workspace` | `workspacePrefsRepository` | 目录展开状态（`expandedFolderIds`）与上次打开笔记  |
-| `sidememo:phase1:probe:`      | `storageProbeRepository`   | Phase 1 历史诊断探针命名空间，与正式业务键物理隔离 |
+| 键 / 前缀                           | 对应仓储 / 服务            | 用途                                                           |
+| ----------------------------------- | -------------------------- | -------------------------------------------------------------- |
+| `sidememo:v1:folders:<uuid>`        | `folderRepository`         | 一级文件夹独立记录，修改单个目录不影响其他键                   |
+| `sidememo:v1:notes:<uuid>`          | `noteRepository`           | 笔记独立记录，自动保存仅写单键，避免全量写放大                 |
+| `sidememo:v1:meta:schema`           | `workspacePrefsRepository` | 存储结构元信息（`schemaVersion: 1`）                           |
+| `sidememo:v1:meta:import-lock`      | `workspaceImportSync`      | 跨页面导入独占锁与心跳租约记录，防止并发导入并维持长导入锁定   |
+| `sidememo:v1:meta:import-sync`      | `workspaceImportSync`      | 跨页面导入完成同步标记，驱动所有打开的 Side Panel 自动重载数据 |
+| `sidememo:v1:meta:replace-recovery` | `backupRepository`         | 覆盖导入持久化恢复快照与阶段状态，支持中断/回滚失败后的恢复    |
+| `sidememo:v1:prefs:workspace`       | `workspacePrefsRepository` | 目录展开状态（`expandedFolderIds`）与上次打开笔记              |
+| `sidememo:phase1:probe:`            | `storageProbeRepository`   | Phase 1 历史诊断探针命名空间，与正式业务键物理隔离             |
 
 - **严格前缀白名单**：`StorageClient.clearByPrefix` 校验正则 `/^sidememo:[a-z0-9_-]+(?::[a-z0-9_-]+)*:$/`，拒绝根前缀、空串、通配符或非 `sidememo:` 键前缀；覆盖导入仅清理 `sidememo:v1:folders:` 与 `sidememo:v1:notes:`，绝不触碰 `prefs`、`meta` 或 `probe` 数据。
 - **防御性读取**：单条记录若因外部异常损坏，`safeParse` 仅输出 `console.warn` 并跳过损坏项，保证其余数据正常加载。

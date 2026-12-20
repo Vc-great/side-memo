@@ -66,9 +66,9 @@ SideMemo 采用单仓库、按职责分层的 WXT + React + TypeScript 架构，
   - 所有清理逻辑必须通过 `StorageClient.clearByPrefix` 的严格前缀白名单执行，绝不能调用无过滤的 `storage.local.clear()` 误删用户数据。
 - **防御性读取与严格 Schema 校验**：所有业务实体与导入备份均使用 Zod v4（`src/schemas/notes.ts`）做运行时结构校验（含严格禁止文件夹 `parentId` 嵌套）；读取单条损坏记录时记录告警并安全跳过，避免破坏整个工作区渲染。
 - **语法保真与仅脏保存**：编辑器以纯 Markdown 文本作为唯一持久化源并开启 `preserveSource: true`；仅在用户实际修改产生 dirty 状态时触发防抖与串行落盘，单纯浏览或切换笔记绝不无意义回写覆盖原始内容与修订号。
-- **覆盖导入防丢与失败回滚**：`backupRepository.importBackup` 执行覆盖导入（`replace`）时**严禁先清空原数据再写入新数据**；必须先对现有命名空间做快照、先写入新记录、确认写入成功后再清理过时旧键，并在写入或清理失败时自动回滚至原快照，确保配额不足或存储异常时原有数据零丢失。
-- **跨页面导入一致性**：Options 执行数据导入前必须经 `workspaceImportSync` 通知持续打开的 Side Panel 先刷盘未保存草稿并暂停自动保存写入；若刷盘失败则中止导入；导入成功后广播通知并配合 `sidememo:v1:meta:import-sync` 标记刷新工作区，全程不新增 Manifest 权限。
-- **草稿保护与刷盘失败拦截**：`workspaceStore` 在执行删除笔记、删除目录、快速切换、重命名、移动、置顶等操作前必须检查 `flushNote` / `flushActiveNote` 返回值；自动保存失败时抛出 `UnsavedDraftError` 阻止静默丢弃草稿，并要求用户通过明确文字确认弹窗选择保留或放弃修改。
+- **覆盖导入持久化恢复快照与回滚边界**：`backupRepository.importBackup` 执行覆盖导入（`replace`）时**严禁先清空原数据再写入新数据**；必须先将当前受管目录/笔记持久化写入恢复快照（`sidememo:v1:meta:replace-recovery`，快照创建失败时禁止执行覆盖导入），再先写新记录、再清理过时旧键，并通过键序无关的深度一致性校验后才清理恢复快照。写入、清理或页面异常中断后支持通过持久化恢复快照自动/手动还原或导出原数据快照 JSON；自动回滚失败时严禁删除恢复快照。须如实声明 `chrome.storage.local` 无跨键 ACID 事务且默认配额约 10 MB 的底层限制，不得作出超出实际保障能力的“绝对零丢失”承诺，建议用户覆盖导入前先导出本地 JSON 备份。
+- **跨页面独占导入与统一写入隔离**：Options 执行导入或快照恢复时，必须通过 `workspaceImportSync.runExclusiveWorkspaceImport` 获取跨页面独占锁（`navigator.locks` + `sidememo:v1:meta:import-lock` 租约心跳），阻止多 Options 页面并发导入；通过 `BroadcastChannel` 与 `storage.onChanged` 等待**所有已打开的 Side Panel 实例**完成草稿刷盘与锁定（任一实例刷盘失败即中止导入）。导入期间在 `workspaceStore` 层通过 `WorkspaceWriteLockedError` 统一拦截所有数据写入，并真正将 Markdown WYSIWYG（`crepe.setReadonly(true)`）、源码模式与标题输入置为只读；严禁仅因固定 15 秒超时而提前解锁仍在运行中的导入任务；导入完成后须成功重新加载最新数据方可解锁，重载失败时保持只读锁定并提供显式“重新加载工作区”恢复操作，全程零新增 Manifest 权限。
+- **草稿保护与删除失败保底**：`workspaceStore` 在执行删除笔记、删除目录、快速切换、重命名、移动、置顶等操作前必须检查 `flushNote` / `flushActiveNote` 返回值；自动保存失败时抛出 `UnsavedDraftError` 阻止静默丢弃草稿，并要求用户通过明确文字确认弹窗选择保留或放弃修改。`deleteNote` / `deleteFolder` 必须在底层存储删除成功后才清理对应草稿与自动保存协调器状态，删除失败时须完整保留草稿与重试保存能力。
 - **安全外链白名单**：点击笔记内链接必须经过 `src/features/editor/linkSecurity.ts` 校验，仅允许 `http:`、`https:`、`mailto:` 协议并以 `noopener,noreferrer` 在新标签页打开，拦截 `javascript:`、`data:`、`vbscript:`、`file:` 等危险协议。
 
 ## 6. 测试要求

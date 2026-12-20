@@ -41,12 +41,12 @@ Phase 2A 的核心目标是交付一个**轻量、可靠、本地优先（Local-
 
 ### 2.2 文件夹生命周期与状态恢复
 
-| 能力                       | 交互与业务规则                                                                                                                                                                                                                                                                                                                                                                         |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 新建文件夹                 | 校验非空且去首尾空格（1–100 字符）；生成稳定 UUID；自动分配递增 `sortOrder`；初始化存储元信息。                                                                                                                                                                                                                                                                                        |
-| 重命名文件夹               | 校验合法名称后仅更新 `name` 与 `updatedAt`，**严格保持 `id` 不变**，不影响其下任何笔记归属。                                                                                                                                                                                                                                                                                           |
-| 展开/折叠状态恢复          | 每次展开/收起文件夹同步更新 `WorkspacePrefs.expandedFolderIds`（去重存储），下次打开侧边栏自动恢复上次展开状态；同时记录 `lastActiveNoteId` 恢复上次编辑的笔记。                                                                                                                                                                                                                       |
-| 删除非空文件夹（默认策略） | **默认策略为“保留笔记并移回根目录”**（`noteAction: 'move-to-root'`）：将文件夹标记软删除（`deletedAt = now`），同时将其下全部活跃子笔记批量设为 `folderId = null`（保持各笔记 UUID 不变、递增 `revision` 与 `updatedAt`），在同一存储事务内原子写入。确认弹窗同时可提供可选的“连同文件夹内笔记移入回收站”（`noteAction: 'move-to-trash'`）选项，默认不勾选，最大限度防止误删用户内容。 |
+| 能力                       | 交互与业务规则                                                                                                                                                                                                                                                                                                                                                                                                          |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 新建文件夹                 | 校验非空且去首尾空格（1–100 字符）；生成稳定 UUID；自动分配递增 `sortOrder`；初始化存储元信息。                                                                                                                                                                                                                                                                                                                         |
+| 重命名文件夹               | 校验合法名称后仅更新 `name` 与 `updatedAt`，**严格保持 `id` 不变**，不影响其下任何笔记归属。                                                                                                                                                                                                                                                                                                                            |
+| 展开/折叠状态恢复          | 每次展开/收起文件夹同步更新 `WorkspacePrefs.expandedFolderIds`（去重存储），下次打开侧边栏自动恢复上次展开状态；同时记录 `lastActiveNoteId` 恢复上次编辑的笔记。                                                                                                                                                                                                                                                        |
+| 删除非空文件夹（默认策略） | **默认策略为“保留笔记并移回根目录”**（`noteAction: 'move-to-root'`）：将文件夹标记软删除（`deletedAt = now`），同时将其下全部活跃子笔记批量设为 `folderId = null`（保持各笔记 UUID 不变、递增 `revision` 与 `updatedAt`），通过单次 `chrome.storage.local` 批量写入（`setMany`）落盘。确认弹窗同时可提供可选的“连同文件夹内笔记移入回收站”（`noteAction: 'move-to-trash'`）选项，默认不勾选，最大限度防止误删用户内容。 |
 
 ### 2.3 笔记管理、一键复制、排序与搜索
 
@@ -207,13 +207,16 @@ SideMemo 面向高频随手记录，采用**类 Typora 的即时渲染（WYSIWYG
 
 全部正式业务键统一位于 `sidememo:v1:` 命名空间下，且按实体独立分键存储：
 
-| 键 / 前缀                     | 对应仓储                   | 设计目的                                                               |
-| ----------------------------- | -------------------------- | ---------------------------------------------------------------------- |
-| `sidememo:v1:folders:<uuid>`  | `folderRepository`         | 单文件夹独立存储，增改单个文件夹无需覆写全量列表。                     |
-| `sidememo:v1:notes:<uuid>`    | `noteRepository`           | 单笔记独立存储，自动保存时仅写入当前笔记键，避免写放大与覆盖其他笔记。 |
-| `sidememo:v1:meta:schema`     | `workspacePrefsRepository` | 记录当前 `schemaVersion`，为后续版本迁移提供依据。                     |
-| `sidememo:v1:prefs:workspace` | `workspacePrefsRepository` | 持久化展开目录与上次打开笔记，损坏时安全回退默认值。                   |
-| `sidememo:phase1:probe:`      | `storageProbeRepository`   | Phase 1 历史验证命名空间，严格与 `sidememo:v1:` 物理隔离。             |
+| 键 / 前缀                           | 对应仓储 / 服务            | 设计目的                                                               |
+| ----------------------------------- | -------------------------- | ---------------------------------------------------------------------- |
+| `sidememo:v1:folders:<uuid>`        | `folderRepository`         | 单文件夹独立存储，增改单个文件夹无需覆写全量列表。                     |
+| `sidememo:v1:notes:<uuid>`          | `noteRepository`           | 单笔记独立存储，自动保存时仅写入当前笔记键，避免写放大与覆盖其他笔记。 |
+| `sidememo:v1:meta:schema`           | `workspacePrefsRepository` | 记录当前 `schemaVersion`，为后续版本迁移提供依据。                     |
+| `sidememo:v1:meta:import-lock`      | `workspaceImportSync`      | 跨页面导入独占锁与心跳租约，防止并发导入并维持长导入写入隔离。         |
+| `sidememo:v1:meta:import-sync`      | `workspaceImportSync`      | 跨页面导入完成同步标记，确保多个打开的 Side Panel 可靠刷新数据。       |
+| `sidememo:v1:meta:replace-recovery` | `backupRepository`         | 覆盖导入持久化恢复快照与阶段状态，支持中断或回滚失败后的恢复与导出。   |
+| `sidememo:v1:prefs:workspace`       | `workspacePrefsRepository` | 持久化展开目录与上次打开笔记，损坏时安全回退默认值。                   |
+| `sidememo:phase1:probe:`            | `storageProbeRepository`   | Phase 1 历史验证命名空间，严格与 `sidememo:v1:` 物理隔离。             |
 
 > **隔离承诺**：仓储层所有清理操作均受 `StorageClient.clearByPrefix` 的严格前缀白名单约束，绝不调用无过滤的 `browser.storage.local.clear()`。
 
@@ -269,12 +272,14 @@ flowchart LR
    - 向用户展示清晰预览摘要：**活跃文件夹数、活跃笔记数、回收站笔记数**。
 3. **双模式显式确认与安全覆盖回滚（R04）**：
    - **合并导入（`merge`，默认推荐）**：保留所有不冲突的本地数据；对同 ID 记录按较新的 `updatedAt`（同时间戳按较高 `revision`）择优保留，不会静默清空本地笔记。
-   - **覆盖导入（`replace`，先写后删 + 自动回滚）**：严禁先清空原数据再写入。执行流程为：① 读取 `sidememo:v1:folders:` 与 `sidememo:v1:notes:` 现有快照；② **先执行 `setMany` 写入全部新记录**；③ 确认写入成功后，再精确移除过时旧键（`obsoleteKeys`，严格校验位于受管前缀内）；④ 若第 ② 步（如配额不足）或第 ③ 步清理失败，自动执行快照回滚（清除部分写入的新键并恢复原记录）并抛出结构化 `BackupImportError`，确保原数据零丢失，且绝不触碰 `sidememo:phase1:probe:`、`prefs` 或其他无关存储键。
-4. **跨页面导入一致性协调（R05，零新增权限）**：
-   - 当 Side Panel 持续打开期间用户在 Options 执行导入时，通过 `src/services/workspaceImportSync.ts`（基于现有 `runtime` 消息与 `sidememo:v1:meta:import-sync` 标记，无新增 Manifest 权限）完成三阶段协调：
-     1. **导入前准备（`WORKSPACE_IMPORT_PREPARE`）**：Side Panel 将编辑器实时内容同步至草稿并执行 `flushAllNotes()`；若存在无法刷盘的草稿则立即拒绝导入并保留草稿；刷盘成功后暂停自动保存并锁定写入（附带 15 秒安全超时防死锁）。
-     2. **导入执行窗口**：Side Panel 冻结自动保存计时器与写操作，彻底避免旧写入覆盖导入数据。
-     3. **导入后刷新/恢复（`WORKSPACE_IMPORT_COMPLETED` / `WORKSPACE_IMPORT_ABORTED`）**：导入成功后 Side Panel 释放锁、清空旧草稿、重载本地目录与笔记并递增 `syncGeneration` 驱动编辑器同步最新内容；导入失败则解锁恢复正常编辑。
+   - **覆盖导入（`replace`，持久化恢复快照 + 先写后删 + 一致性校验，R04/R10）**：严禁先清空原数据再写入。执行流程为：① 先将 `sidememo:v1:folders:` 与 `sidememo:v1:notes:` 现有记录持久化保存至 `sidememo:v1:meta:replace-recovery`（若创建恢复快照失败，立即禁止本次覆盖导入并保持原数据不变）；② **先执行 `setMany` 写入全部新记录**；③ 写入成功后更新恢复阶段为 `cleaning` 并精确移除过时旧键（`obsoleteKeys`，严格校验位于受管前缀内）；④ 回读受管命名空间并执行键序无关的深度一致性校验，确认一致后再清理 `replace-recovery` 恢复快照；⑤ 若写入、清理、一致性校验失败或页面异常关闭中断，支持自动或通过 Options 恢复横幅一键从持久化快照还原原有数据，自动回滚失败时严禁删除恢复快照，并额外提供“导出恢复快照（JSON）”兜底途径，全程不触碰 `sidememo:phase1:probe:`、`prefs` 或其他无关存储键。
+     - **底层存储边界说明**：受限于 Chrome MV3 `chrome.storage.local`（无跨键 ACID 事务、默认约 10 MB 总配额），恢复快照机制可大幅提升写入/清理故障与页面中断后的可恢复性，但仍无法抵御浏览器底层 LevelDB 损坏、操作系统磁盘异常或极端配额不足导致快照无法创建的场景；覆盖导入前仍建议用户先导出本地 JSON 备份文件。
+4. **跨页面独占导入与写入隔离（R05/R09，零新增权限）**：
+   - 当一个或多个 Side Panel 或多个 Options 标签页同时打开时，通过 `src/services/workspaceImportSync.ts`（基于 `navigator.locks`、`BroadcastChannel` 与 `sidememo:v1:meta:import-lock` / `import-sync`，无新增 Manifest 权限）执行独占导入协议：
+     1. **独占锁与防并发**：获取跨页面独占锁并写入带心跳续期的 `import-lock` 租约；若已有另一导入任务正在执行，直接拒绝并发导入且不干扰当前任务。
+     2. **多实例全量准备（`WORKSPACE_IMPORT_PREPARE` / `ACK` / `RESULT`）**：向所有打开的 Side Panel 广播准备指令并等待**全部已发现实例**完成实时编辑器同步与草稿刷盘；任一实例刷盘失败即中止导入、释放锁并解锁其他实例。
+     3. **统一写入保护与真只读锁定**：锁定期间，`workspaceStore` 通过 `WorkspaceWriteLockedError` 拦截所有新建/删除/重命名/移动/置顶/恢复/清空回收站及草稿更新写入；UI 同步禁用标题输入、Markdown 源码框、Milkdown WYSIWYG（`crepe.setReadonly(true)`）及树/回收站写按钮，杜绝静默丢弃用户输入；锁活性由心跳持续维持，绝不因固定 15 秒超时提前解锁仍在进行的导入任务。
+     4. **重载确认解锁与失败恢复**：导入完成后，Side Panel 须成功重新加载本地数据方可解除锁定并递增 `syncGeneration`；若重载失败或检测到异常中断心跳超时，工作区保持只读锁定并展示显式“重新加载工作区”恢复操作。
 
 ---
 
