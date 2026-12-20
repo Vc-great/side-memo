@@ -1,13 +1,22 @@
 import { browser } from 'wxt/browser';
+import { runContextProbe } from '@/features/fileAccessSpike/probeFileService';
+import type { ContextProbeAction } from '@/features/fileAccessSpike/types';
 import { storageProbeRepository } from '@/repositories/storageProbeRepository';
 import type { RuntimeRequest, RuntimeResponse } from '@/types/messages';
+
+function isContextProbeAction(value: unknown): value is ContextProbeAction {
+  return value === 'inspect' || value === 'read' || value === 'write' || value === 'delete';
+}
 
 function isRuntimeRequest(message: unknown): message is RuntimeRequest {
   if (typeof message !== 'object' || message === null || !('type' in message)) {
     return false;
   }
-  const type = (message as { type: unknown }).type;
-  return type === 'PING_BACKGROUND' || type === 'READ_STORAGE_PROBE';
+  const candidate = message as { type: unknown; action?: unknown };
+  if (candidate.type === 'PING_BACKGROUND' || candidate.type === 'READ_STORAGE_PROBE') {
+    return true;
+  }
+  return candidate.type === 'FILE_ACCESS_SPIKE_BG_PROBE' && isContextProbeAction(candidate.action);
 }
 
 async function configureSidePanelBehavior(): Promise<void> {
@@ -58,6 +67,11 @@ async function handleRuntimeRequest(request: RuntimeRequest): Promise<RuntimeRes
         record,
         namespaceKeyCount,
       };
+    }
+    case 'FILE_ACCESS_SPIKE_BG_PROBE': {
+      return runContextProbe(request.action, 'background', {
+        sampleText: request.sampleText,
+      });
     }
   }
 }

@@ -1,5 +1,6 @@
 import {
   DatabaseOutlined,
+  ExperimentOutlined,
   InfoCircleOutlined,
   ReloadOutlined,
   SaveOutlined,
@@ -9,6 +10,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { browser } from 'wxt/browser';
 import { BrandMark } from '@/components/BrandMark';
 import { BackupPanel } from '@/features/backup/BackupPanel';
+import { FileAccessSpikeCard } from '@/features/fileAccessSpike/FileAccessSpikeCard';
 import { folderRepository } from '@/repositories/folderRepository';
 import { noteRepository } from '@/repositories/noteRepository';
 import { NOTES_STORAGE_NAMESPACE } from '@/repositories/notesStorageKeys';
@@ -175,6 +177,19 @@ export default function App() {
           data-testid="options-backup-card"
         >
           <BackupPanel onDataChanged={() => void refreshDiagnostics()} />
+        </Card>
+
+        <Card
+          title={
+            <Space size={6}>
+              <ExperimentOutlined />
+              <span>文件访问技术验证</span>
+            </Space>
+          }
+          extra={<Tag color="purple">Phase 2B T1 PoC</Tag>}
+          data-testid="options-file-access-spike-card"
+        >
+          <FileAccessSpikeCard />
         </Card>
 
         <Card

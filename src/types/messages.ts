@@ -1,7 +1,17 @@
+import type { ContextProbeAction, ContextProbeResult } from '@/features/fileAccessSpike/types';
 import type { BackupImportMode } from '@/repositories/backupRepository';
 import type { StorageProbeRecord } from '@/types/storage';
 
-export type RuntimeRequest = { type: 'PING_BACKGROUND' } | { type: 'READ_STORAGE_PROBE' };
+export type RuntimeRequest =
+  | { type: 'PING_BACKGROUND' }
+  | { type: 'READ_STORAGE_PROBE' }
+  | { type: 'FILE_ACCESS_SPIKE_BG_PROBE'; action: ContextProbeAction; sampleText?: string };
+
+export type SidePanelSpikeProbeRequest = {
+  type: 'FILE_ACCESS_SPIKE_SIDEPANEL_PROBE';
+  action: ContextProbeAction;
+  sampleText?: string;
+};
 
 export type WorkspaceImportPrepareResponse =
   { ok: true; flushed: true } | { ok: false; reason: 'FLUSH_FAILED'; error: string };
@@ -38,4 +48,4 @@ export interface RuntimeErrorResponse {
 }
 
 export type RuntimeResponse =
-  PingBackgroundResponse | ReadStorageProbeResponse | RuntimeErrorResponse;
+  PingBackgroundResponse | ReadStorageProbeResponse | ContextProbeResult | RuntimeErrorResponse;
