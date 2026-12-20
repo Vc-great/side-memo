@@ -6,6 +6,7 @@ import styles from './TrashPanel.module.css';
 
 export interface TrashPanelProps {
   trashedNotes: readonly Note[];
+  writeLocked?: boolean;
   onBackToTree: () => void;
   onRestore: (noteId: string) => Promise<void>;
   onHardDelete: (noteId: string) => Promise<void>;
@@ -31,6 +32,7 @@ function formatDeletedAt(iso: string | null): string {
 
 export function TrashPanel({
   trashedNotes,
+  writeLocked = false,
   onBackToTree,
   onRestore,
   onHardDelete,
@@ -69,7 +71,7 @@ export function TrashPanel({
 
         <Button
           danger
-          disabled={trashedNotes.length === 0}
+          disabled={trashedNotes.length === 0 || writeLocked}
           icon={<DeleteOutlined />}
           onClick={() => setConfirmEmptyOpen(true)}
           data-testid="empty-trash-btn"
@@ -97,6 +99,7 @@ export function TrashPanel({
                 <div className={styles.itemActions}>
                   <Button
                     icon={<RollbackOutlined />}
+                    disabled={writeLocked}
                     onClick={() => void onRestore(note.id)}
                     data-testid="trash-restore-btn"
                   >
@@ -107,10 +110,16 @@ export function TrashPanel({
                     description="彻底删除后将无法恢复。"
                     okText="彻底删除"
                     cancelText="取消"
+                    disabled={writeLocked}
                     okButtonProps={{ danger: true }}
                     onConfirm={() => void onHardDelete(note.id)}
                   >
-                    <Button danger icon={<DeleteOutlined />} data-testid="trash-hard-delete-btn">
+                    <Button
+                      danger
+                      disabled={writeLocked}
+                      icon={<DeleteOutlined />}
+                      data-testid="trash-hard-delete-btn"
+                    >
                       彻底删除
                     </Button>
                   </Popconfirm>

@@ -16,10 +16,29 @@ import {
   type WorkspacePrefsRepository,
 } from '@/repositories/workspacePrefsRepository';
 import type { Folder, Note } from '@/schemas/notes';
+import {
+  isImportLockFresh,
+  readImportSyncMarker,
+  readWorkspaceImportLock,
+  type ImportSyncMarker,
+  type WorkspaceImportLockRecord,
+} from '@/services/workspaceImportSync';
 import type { WorkspaceImportPrepareResponse } from '@/types/messages';
 
 export type SidebarView = 'tree' | 'trash';
 export type MobilePane = 'tree' | 'editor';
+export type WorkspaceLockReason = 'import-in-progress' | 'reload-failed';
+
+export class WorkspaceWriteLockedError extends Error {
+  readonly code = 'WORKSPACE_WRITE_LOCKED' as const;
+  readonly reason: WorkspaceLockReason;
+
+  constructor(reason: WorkspaceLockReason, message: string) {
+    super(message);
+    this.name = 'WorkspaceWriteLockedError';
+    this.reason = reason;
+  }
+}
 
 export type UnsavedDraftOperation =
   | 'delete-note'
@@ -64,6 +83,9 @@ export interface WorkspaceStoreDependencies {
   noteRepository: NoteRepository;
   workspacePrefsRepository: WorkspacePrefsRepository;
   autosaveDebounceMs?: number;
+  importLockCheckIntervalMs?: number;
+  readImportLock?: () => Promise<WorkspaceImportLockRecord | null>;
+  readSyncMarker?: () => Promise<ImportSyncMarker | null>;
 }
 
 export interface WorkspaceState {
@@ -85,6 +107,7 @@ export interface WorkspaceState {
   syncGeneration: number;
   externalImportInProgress: boolean;
   activeImportId: string | null;
+  importSyncError: string | null;
 
   initialize: () => Promise<void>;
   createFolder: (name: string) => Promise<Folder>;
@@ -111,8 +134,10 @@ export interface WorkspaceState {
   emptyTrash: () => Promise<void>;
 
   prepareExternalImport: (importId: string) => Promise<WorkspaceImportPrepareResponse>;
-  completeExternalImport: (importId?: string) => Promise<void>;
-  abortExternalImport: (importId?: string) => void;
+  completeExternalImport: (importId?: string) => Promise<boolean>;
+  reloadAfterExternalImport: () => Promise<boolean>;
+  abortExternalImport: (importId?: string, requiresReload?: boolean) => Promise<void>;
+  syncExternalImportLock: (lock: WorkspaceImportLockRecord | null) => void;
 
   setSearchQuery: (query: string) => void;
   setSidebarView: (view: SidebarView) => void;
@@ -249,6 +274,7 @@ function createInitialDataState() {
     syncGeneration: 0,
     externalImportInProgress: false,
     activeImportId: null as string | null,
+    importSyncError: null as string | null,
   };
 }
 
@@ -273,19 +299,27 @@ function getErrorMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message.trim().length > 0 ? error.message : fallback;
 }
 
+const DEFAULT_IMPORT_LOCK_CHECK_INTERVAL_MS = 5_000;
+
 export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>) {
   const folderRepo = deps?.folderRepository ?? folderRepository;
   const noteRepo = deps?.noteRepository ?? noteRepository;
   const prefsRepo = deps?.workspacePrefsRepository ?? workspacePrefsRepository;
+  const importLockCheckIntervalMs =
+    deps?.importLockCheckIntervalMs ?? DEFAULT_IMPORT_LOCK_CHECK_INTERVAL_MS;
+  const readImportLock = deps?.readImportLock ?? readWorkspaceImportLock;
+  const readSyncMarker = deps?.readSyncMarker ?? readImportSyncMarker;
 
   let coordinator: AutosaveCoordinator | null = null;
-  let importLockSafetyTimer: ReturnType<typeof setTimeout> | null = null;
+  let importLockMonitorTimer: ReturnType<typeof setInterval> | null = null;
+  let missingLockCycles = 0;
 
-  function clearImportLockSafetyTimer(): void {
-    if (importLockSafetyTimer !== null) {
-      clearTimeout(importLockSafetyTimer);
-      importLockSafetyTimer = null;
+  function clearImportLockMonitor(): void {
+    if (importLockMonitorTimer !== null) {
+      clearInterval(importLockMonitorTimer);
+      importLockMonitorTimer = null;
     }
+    missingLockCycles = 0;
   }
 
   const store = create<WorkspaceState>((set, get) => {
@@ -348,17 +382,103 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
       return coordinator;
     }
 
+    function isWorkspaceWriteLocked(): boolean {
+      const state = get();
+      return state.externalImportInProgress || state.importSyncError !== null;
+    }
+
+    function assertWorkspaceWritable(): void {
+      const state = get();
+      if (state.externalImportInProgress) {
+        throw new WorkspaceWriteLockedError(
+          'import-in-progress',
+          '正在同步外部备份导入，导入完成前已暂停编辑与数据写入。',
+        );
+      }
+      if (state.importSyncError !== null) {
+        throw new WorkspaceWriteLockedError(
+          'reload-failed',
+          '外部导入后尚未完成工作区重新加载，请先点击“重新加载工作区”恢复一致状态。',
+        );
+      }
+    }
+
+    function startImportLockMonitor(importId: string): void {
+      clearImportLockMonitor();
+      missingLockCycles = 0;
+
+      importLockMonitorTimer = setInterval(() => {
+        void (async () => {
+          const state = get();
+          if (!state.externalImportInProgress || state.activeImportId !== importId) {
+            clearImportLockMonitor();
+            return;
+          }
+
+          const lock = await readImportLock();
+          const latestState = get();
+          if (!latestState.externalImportInProgress || latestState.activeImportId !== importId) {
+            clearImportLockMonitor();
+            return;
+          }
+
+          if (lock !== null && isImportLockFresh(lock)) {
+            missingLockCycles = 0;
+            if (lock.importId !== importId) {
+              set({ activeImportId: lock.importId });
+              startImportLockMonitor(lock.importId);
+            }
+            return;
+          }
+
+          const syncMarker = await readSyncMarker();
+          if (syncMarker !== null && syncMarker.importId === importId) {
+            clearImportLockMonitor();
+            await get().completeExternalImport(importId);
+            return;
+          }
+
+          if (lock !== null && !isImportLockFresh(lock)) {
+            clearImportLockMonitor();
+            getCoordinator().pause();
+            set({
+              externalImportInProgress: false,
+              activeImportId: null,
+              importSyncError:
+                '检测到外部备份导入心跳已超时，导入可能已异常中断。请点击“重新加载工作区”同步最新本地数据后再继续编辑。',
+            });
+            return;
+          }
+
+          // Lock was removed without a completion/abort message arriving yet; allow one grace cycle
+          // for in-flight cross-page messages before entering recovery-required lock state.
+          missingLockCycles += 1;
+          if (missingLockCycles >= 2) {
+            clearImportLockMonitor();
+            getCoordinator().pause();
+            set({
+              externalImportInProgress: false,
+              activeImportId: null,
+              importSyncError:
+                '外部备份导入已结束但未收到完成确认，请点击“重新加载工作区”同步最新本地数据后再继续编辑。',
+            });
+          }
+        })();
+      }, importLockCheckIntervalMs);
+    }
+
     return {
       ...createInitialDataState(),
 
       async initialize(): Promise<void> {
         set({ loading: true, error: null });
         try {
-          const [folders, notes, trashedNotes, prefs] = await Promise.all([
+          const [folders, notes, trashedNotes, prefs, currentLock] = await Promise.all([
             folderRepo.list(),
             noteRepo.list(),
             noteRepo.list({ onlyDeleted: true }),
             prefsRepo.getWorkspacePrefs(),
+            readImportLock(),
           ]);
 
           const activeFolderIds = new Set(folders.map((folder) => folder.id));
@@ -373,6 +493,12 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
             ? prefs.lastActiveNoteId
             : (notes[0]?.id ?? null);
 
+          const hasFreshImportLock = currentLock !== null && isImportLockFresh(currentLock);
+          if (hasFreshImportLock) {
+            getCoordinator().pause();
+            startImportLockMonitor(currentLock.importId);
+          }
+
           set({
             initialized: true,
             loading: false,
@@ -382,6 +508,9 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
             trashedNotes,
             expandedFolderIds: validExpandedFolderIds,
             activeNoteId: resolvedActiveNoteId,
+            externalImportInProgress: hasFreshImportLock,
+            activeImportId: hasFreshImportLock ? currentLock.importId : null,
+            importSyncError: null,
           });
         } catch (error: unknown) {
           set({
@@ -393,6 +522,7 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
       },
 
       async createFolder(name: string): Promise<Folder> {
+        assertWorkspaceWritable();
         const created = await folderRepo.create({ name });
         const nextFolders = [...get().folders, created].sort(compareFolders);
         const nextExpanded = Array.from(new Set([...get().expandedFolderIds, created.id]));
@@ -408,6 +538,7 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
       },
 
       async renameFolder(id: string, name: string): Promise<Folder> {
+        assertWorkspaceWritable();
         const updated = await folderRepo.rename(id, name);
         set((state) => ({
           folders: state.folders
@@ -423,6 +554,7 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
         noteAction: FolderDeleteNoteAction = 'move-to-root',
         options?: DiscardUnsavedOptions,
       ): Promise<void> {
+        assertWorkspaceWritable();
         const childNoteIds = get()
           .notes.filter((note) => note.folderId === id)
           .map((note) => note.id);
@@ -493,13 +625,16 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
           : [...current, id];
 
         set({ expandedFolderIds: nextExpanded });
-        await prefsRepo.setExpandedFolderIds(nextExpanded);
+        if (!isWorkspaceWriteLocked()) {
+          await prefsRepo.setExpandedFolderIds(nextExpanded);
+        }
       },
 
       async createNote(
         folderId: string | null = null,
         options?: SwitchOnSaveErrorOptions,
       ): Promise<Note> {
+        assertWorkspaceWritable();
         const currentActiveId = get().activeNoteId;
         const flushed = await get().flushActiveNote();
         if (!flushed && !options?.forceSwitchOnSaveError) {
@@ -544,6 +679,9 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
       },
 
       async selectNote(id: string, options?: SwitchOnSaveErrorOptions): Promise<void> {
+        if (isWorkspaceWriteLocked()) {
+          return;
+        }
         const currentActiveId = get().activeNoteId;
         if (currentActiveId === id) {
           set({ mobilePane: 'editor' });
@@ -574,7 +712,7 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
 
       updateActiveDraft(patch: { title?: string; content?: string }): void {
         const state = get();
-        if (state.externalImportInProgress) {
+        if (isWorkspaceWriteLocked()) {
           return;
         }
         const activeId = state.activeNoteId;
@@ -613,6 +751,7 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
       },
 
       async renameNote(id: string, title: string): Promise<Note> {
+        assertWorkspaceWritable();
         const flushed = await getCoordinator().flushNote(id);
         if (!flushed) {
           throw new UnsavedDraftError(
@@ -663,6 +802,9 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
       },
 
       async retrySaveActiveNote(): Promise<boolean> {
+        if (isWorkspaceWriteLocked()) {
+          return false;
+        }
         const activeId = get().activeNoteId;
         if (activeId === null) {
           return false;
@@ -671,6 +813,7 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
       },
 
       async moveNote(id: string, folderId: string | null): Promise<Note> {
+        assertWorkspaceWritable();
         const flushed = await getCoordinator().flushNote(id);
         if (!flushed) {
           throw new UnsavedDraftError(
@@ -705,6 +848,7 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
       },
 
       async togglePinNote(id: string): Promise<Note> {
+        assertWorkspaceWritable();
         const flushed = await getCoordinator().flushNote(id);
         if (!flushed) {
           throw new UnsavedDraftError(
@@ -727,6 +871,7 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
       },
 
       async deleteNote(id: string, options?: DiscardUnsavedOptions): Promise<void> {
+        assertWorkspaceWritable();
         const flushed = await getCoordinator().flushNote(id);
         if (!flushed && !options?.forceDiscardUnsaved) {
           throw new UnsavedDraftError(
@@ -765,6 +910,7 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
       },
 
       async restoreNote(id: string): Promise<Note> {
+        assertWorkspaceWritable();
         const restored = await noteRepo.restore(id);
         const [notes, trashedNotes] = await Promise.all([
           noteRepo.list(),
@@ -789,19 +935,41 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
       },
 
       async hardDeleteNote(id: string): Promise<void> {
+        assertWorkspaceWritable();
         await noteRepo.hardDelete(id);
         const trashedNotes = await noteRepo.list({ onlyDeleted: true });
         set({ trashedNotes, error: null });
       },
 
       async emptyTrash(): Promise<void> {
+        assertWorkspaceWritable();
         await noteRepo.emptyTrash();
         const trashedNotes = await noteRepo.list({ onlyDeleted: true });
         set({ trashedNotes, error: null });
       },
 
       async prepareExternalImport(importId: string): Promise<WorkspaceImportPrepareResponse> {
+        const currentState = get();
+        if (
+          currentState.externalImportInProgress &&
+          currentState.activeImportId !== null &&
+          currentState.activeImportId !== importId
+        ) {
+          return {
+            ok: false,
+            reason: 'FLUSH_FAILED',
+            error: '当前已有另一项备份导入正在进行中，请等待其完成后再试。',
+          };
+        }
+
         const activeCoordinator = getCoordinator();
+
+        // Immediately lock UI editing and store mutations so no new user input can race the flush.
+        set({
+          externalImportInProgress: true,
+          activeImportId: importId,
+          importSyncError: null,
+        });
 
         for (let attempt = 0; attempt < 3; attempt += 1) {
           const flushed = await activeCoordinator.flushAll();
@@ -811,6 +979,11 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
               failedIds
                 .map((noteId) => get().saveErrorByNoteId[noteId])
                 .find((msg): msg is string => typeof msg === 'string' && msg.length > 0) ?? null;
+
+            set({
+              externalImportInProgress: false,
+              activeImportId: null,
+            });
 
             return {
               ok: false,
@@ -826,6 +999,10 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
         }
 
         if (activeCoordinator.hasUnsavedChanges()) {
+          set({
+            externalImportInProgress: false,
+            activeImportId: null,
+          });
           return {
             ok: false,
             reason: 'FLUSH_FAILED',
@@ -834,24 +1011,16 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
         }
 
         activeCoordinator.pause();
-        clearImportLockSafetyTimer();
-        importLockSafetyTimer = setTimeout(() => {
-          if (get().activeImportId === importId) {
-            get().abortExternalImport(importId);
-          }
-        }, 15_000);
-
-        set({
-          externalImportInProgress: true,
-          activeImportId: importId,
-        });
+        startImportLockMonitor(importId);
 
         return { ok: true, flushed: true };
       },
 
-      async completeExternalImport(_importId?: string): Promise<void> {
-        clearImportLockSafetyTimer();
-        getCoordinator().reset();
+      async completeExternalImport(_importId?: string): Promise<boolean> {
+        clearImportLockMonitor();
+        const activeCoordinator = getCoordinator();
+        // Keep autosave paused until reload actually succeeds so stale drafts cannot write back.
+        activeCoordinator.pause();
 
         try {
           const [folders, notes, trashedNotes, prefs] = await Promise.all([
@@ -883,6 +1052,9 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
               ? prefs.lastActiveNoteId
               : (sortedNotes[0]?.id ?? null);
 
+          // Only after reload succeeded do we clear stale coordinator entries and restore editing.
+          activeCoordinator.reset();
+
           set((state) => ({
             initialized: true,
             loading: false,
@@ -898,22 +1070,47 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
             syncGeneration: state.syncGeneration + 1,
             externalImportInProgress: false,
             activeImportId: null,
+            importSyncError: null,
           }));
 
-          await prefsRepo.saveWorkspacePrefs({
-            expandedFolderIds: candidateExpanded,
-            lastActiveNoteId: resolvedActiveNoteId,
-          });
+          try {
+            await prefsRepo.saveWorkspacePrefs({
+              expandedFolderIds: candidateExpanded,
+              lastActiveNoteId: resolvedActiveNoteId,
+            });
+          } catch (prefsError: unknown) {
+            console.warn('[SideMemo] 刷新工作区偏好失败（已忽略，不影响数据重载）：', prefsError);
+          }
+
+          return true;
         } catch (error: unknown) {
+          // Keep workspace write-locked & autosave paused until user retries and reload succeeds!
+          activeCoordinator.pause();
           set({
             externalImportInProgress: false,
             activeImportId: null,
-            error: getErrorMessage(error, '刷新外部导入后的工作区数据失败'),
+            importSyncError: getErrorMessage(error, '外部导入已完成，但重新加载工作区数据失败'),
           });
+          return false;
         }
       },
 
-      abortExternalImport(importId?: string): void {
+      async reloadAfterExternalImport(): Promise<boolean> {
+        const currentLock = await readImportLock();
+        if (currentLock !== null && isImportLockFresh(currentLock)) {
+          getCoordinator().pause();
+          startImportLockMonitor(currentLock.importId);
+          set({
+            externalImportInProgress: true,
+            activeImportId: currentLock.importId,
+            importSyncError: null,
+          });
+          return false;
+        }
+        return get().completeExternalImport();
+      },
+
+      async abortExternalImport(importId?: string, requiresReload = false): Promise<void> {
         const state = get();
         if (
           importId !== undefined &&
@@ -922,12 +1119,36 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
         ) {
           return;
         }
-        clearImportLockSafetyTimer();
+        clearImportLockMonitor();
+        if (requiresReload) {
+          await get().completeExternalImport(importId);
+          return;
+        }
         getCoordinator().resume();
         set({
           externalImportInProgress: false,
           activeImportId: null,
+          importSyncError: null,
         });
+      },
+
+      syncExternalImportLock(lock: WorkspaceImportLockRecord | null): void {
+        if (lock === null || !isImportLockFresh(lock)) {
+          return;
+        }
+        const state = get();
+        if (state.externalImportInProgress && state.activeImportId === lock.importId) {
+          return;
+        }
+        if (lock.phase === 'importing') {
+          getCoordinator().pause();
+          startImportLockMonitor(lock.importId);
+          set({
+            externalImportInProgress: true,
+            activeImportId: lock.importId,
+            importSyncError: null,
+          });
+        }
       },
 
       setSearchQuery(query: string): void {
@@ -946,7 +1167,9 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
         if (get().sourceViewMode === enabled) {
           return;
         }
-        await get().flushActiveNote();
+        if (!isWorkspaceWriteLocked()) {
+          await get().flushActiveNote();
+        }
         set({ sourceViewMode: enabled });
       },
 
@@ -955,7 +1178,7 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
       },
 
       reset(): void {
-        clearImportLockSafetyTimer();
+        clearImportLockMonitor();
         getCoordinator().reset();
         set(createInitialDataState());
       },

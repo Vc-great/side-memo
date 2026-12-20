@@ -52,6 +52,9 @@ export function FileTreePanel({
   const expandedFolderIds = useWorkspaceStore((state) => state.expandedFolderIds);
   const searchQuery = useWorkspaceStore((state) => state.searchQuery);
   const sidebarView = useWorkspaceStore((state) => state.sidebarView);
+  const externalImportInProgress = useWorkspaceStore((state) => state.externalImportInProgress);
+  const importSyncError = useWorkspaceStore((state) => state.importSyncError);
+  const isWriteLocked = externalImportInProgress || importSyncError !== null;
 
   const createFolder = useWorkspaceStore((state) => state.createFolder);
   const renameFolder = useWorkspaceStore((state) => state.renameFolder);
@@ -313,6 +316,7 @@ export function FileTreePanel({
       key: 'rename-folder',
       icon: <EditOutlined />,
       label: '重命名',
+      disabled: isWriteLocked,
       onClick: () => setFolderModal({ mode: 'rename', folder }),
     },
     {
@@ -323,6 +327,7 @@ export function FileTreePanel({
       icon: <DeleteOutlined />,
       label: '删除目录',
       danger: true,
+      disabled: isWriteLocked,
       onClick: () => setDeleteTargetFolder(folder),
     },
   ];
@@ -362,6 +367,7 @@ export function FileTreePanel({
               icon={<FileAddOutlined />}
               className={`${styles.toolbarIconBtn} ${styles.newNoteIconBtn}`}
               aria-label="新建笔记"
+              disabled={isWriteLocked}
               onClick={() => void handleCreateNote(null)}
               data-testid="new-note-btn"
             />
@@ -373,6 +379,7 @@ export function FileTreePanel({
               icon={<FolderAddOutlined />}
               className={styles.toolbarIconBtn}
               aria-label="新建文件夹"
+              disabled={isWriteLocked}
               onClick={() => setFolderModal({ mode: 'create' })}
               data-testid="new-folder-btn"
             />
@@ -400,6 +407,7 @@ export function FileTreePanel({
         {sidebarView === 'trash' ? (
           <TrashPanel
             trashedNotes={trashedNotes}
+            writeLocked={isWriteLocked}
             onBackToTree={() => setSidebarView('tree')}
             onRestore={handleRestoreNote}
             onHardDelete={handleHardDeleteNote}
@@ -478,7 +486,11 @@ export function FileTreePanel({
         ) : folders.length === 0 && notes.length === 0 ? (
           <div className={styles.emptyWorkspace} data-testid="tree-empty-state">
             <span>还没有任何笔记或目录</span>
-            <Button type="primary" onClick={() => void handleCreateNote(null)}>
+            <Button
+              type="primary"
+              disabled={isWriteLocked}
+              onClick={() => void handleCreateNote(null)}
+            >
               新建第一篇笔记
             </Button>
           </div>
@@ -526,6 +538,7 @@ export function FileTreePanel({
                           icon={<FileAddOutlined />}
                           className={styles.folderActionBtn}
                           aria-label={`在此目录新建笔记：${folder.name}`}
+                          disabled={isWriteLocked}
                           data-testid={`folder-new-note-${folder.id}`}
                           onClick={(event) => {
                             event.stopPropagation();
@@ -569,6 +582,7 @@ export function FileTreePanel({
                             isActive={activeNoteId === note.id}
                             isCopied={copiedNoteId === note.id && copiedSource === 'tree'}
                             indented
+                            writeLocked={isWriteLocked}
                             saveStatus={saveStatusByNoteId[note.id]}
                             onSelect={(id) => void handleSelectNote(id)}
                             onCopy={(id) => void handleCopyNote(id, 'tree')}
@@ -594,6 +608,7 @@ export function FileTreePanel({
                     displayTitle={getDisplayTitle(note)}
                     isActive={activeNoteId === note.id}
                     isCopied={copiedNoteId === note.id && copiedSource === 'tree'}
+                    writeLocked={isWriteLocked}
                     saveStatus={saveStatusByNoteId[note.id]}
                     onSelect={(id) => void handleSelectNote(id)}
                     onCopy={(id) => void handleCopyNote(id, 'tree')}

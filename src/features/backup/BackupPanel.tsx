@@ -14,9 +14,9 @@ import { folderRepository, type FolderRepository } from '@/repositories/folderRe
 import { noteRepository, type NoteRepository } from '@/repositories/noteRepository';
 import { SCHEMA_VERSION } from '@/schemas/notes';
 import {
-  notifyWorkspaceImportAborted,
-  notifyWorkspaceImportCompleted,
-  prepareOpenWorkspacesForImport,
+  readActiveWorkspaceImportLock,
+  runExclusiveWorkspaceImport,
+  subscribeImportLockState,
 } from '@/services/workspaceImportSync';
 import { exportBackupAsJson } from '@/utils/exportFile';
 import styles from './BackupPanel.module.css';
@@ -109,6 +109,7 @@ export function BackupPanel({
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
   const [recovering, setRecovering] = useState(false);
+  const [externalLockActive, setExternalLockActive] = useState(false);
   const [pendingRecovery, setPendingRecovery] = useState<ReplaceImportRecoverySummary | null>(null);
   const [confirmDismissRecoveryOpen, setConfirmDismissRecoveryOpen] = useState(false);
   const [pendingImport, setPendingImport] = useState<PendingImportState | null>(null);
@@ -177,6 +178,22 @@ export function BackupPanel({
       cancelled = true;
     };
   }, [backupRepo, folderRepo, noteRepo]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void readActiveWorkspaceImportLock().then((lock) => {
+      if (!cancelled) {
+        setExternalLockActive(lock !== null);
+      }
+    });
+    const unsubscribe = subscribeImportLockState((lock) => {
+      setExternalLockActive(lock !== null);
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, []);
 
   const handleExport = async () => {
     setExporting(true);
@@ -251,34 +268,36 @@ export function BackupPanel({
   };
 
   const handleConfirmImport = async () => {
-    if (!pendingImport) {
+    if (!pendingImport || importing || recovering) {
       return;
     }
     setImporting(true);
     setErrorState(null);
-    const importId = crypto.randomUUID();
-    let preparedOpenWorkspace = false;
 
     try {
-      const prepareResult = await prepareOpenWorkspacesForImport(importId, importMode);
-      if (!prepareResult.ok) {
+      const outcome = await runExclusiveWorkspaceImport({
+        mode: importMode,
+        execute: (importId) =>
+          backupRepo.importBackup(pendingImport.preview.payload, importMode, {
+            importId,
+          }),
+      });
+
+      if (!outcome.ok) {
         setPendingImport(null);
         setErrorState({
-          title: '导入已暂停，未修改本地数据',
+          title:
+            outcome.reason === 'CONCURRENT_IMPORT'
+              ? '已有另一项备份导入正在进行中'
+              : '导入已暂停，未修改本地数据',
           description:
-            prepareResult.error ??
+            outcome.error ||
             '侧边栏存在未保存的草稿且自动保存失败，请先在侧边栏重试保存后再导入。',
         });
         return;
       }
-      preparedOpenWorkspace = prepareResult.hadOpenWorkspace;
 
-      const result = await backupRepo.importBackup(pendingImport.preview.payload, importMode, {
-        importId,
-      });
-      await notifyWorkspaceImportCompleted(importId, importMode);
-      preparedOpenWorkspace = false;
-
+      const result = outcome.value;
       setPendingImport(null);
       await loadStats();
 
@@ -302,9 +321,6 @@ export function BackupPanel({
       });
       onDataChanged?.();
     } catch (error: unknown) {
-      if (preparedOpenWorkspace) {
-        await notifyWorkspaceImportAborted(importId);
-      }
       setPendingImport(null);
       await loadStats();
       setErrorState({
@@ -323,26 +339,27 @@ export function BackupPanel({
     setRecovering(true);
     setErrorState(null);
     setSuccessState(null);
-    const recoveryImportId = crypto.randomUUID();
-    let preparedOpenWorkspace = false;
 
     try {
-      const prepareResult = await prepareOpenWorkspacesForImport(recoveryImportId, 'replace');
-      if (!prepareResult.ok) {
+      const outcome = await runExclusiveWorkspaceImport({
+        mode: 'replace',
+        execute: () => backupRepo.recoverInterruptedReplaceImport(),
+      });
+
+      if (!outcome.ok) {
         setErrorState({
-          title: '恢复已暂停，未修改本地数据',
+          title:
+            outcome.reason === 'CONCURRENT_IMPORT'
+              ? '已有另一项备份导入正在进行中'
+              : '恢复已暂停，未修改本地数据',
           description:
-            prepareResult.error ??
+            outcome.error ||
             '侧边栏存在未保存的草稿且自动保存失败，请先在侧边栏处理后再恢复快照。',
         });
         return;
       }
-      preparedOpenWorkspace = prepareResult.hadOpenWorkspace;
 
-      const restored = await backupRepo.recoverInterruptedReplaceImport();
-      await notifyWorkspaceImportCompleted(recoveryImportId, 'replace');
-      preparedOpenWorkspace = false;
-
+      const restored = outcome.value;
       await loadStats();
       setSuccessState({
         title: '已从恢复快照还原原数据',
@@ -350,9 +367,6 @@ export function BackupPanel({
       });
       onDataChanged?.();
     } catch (error: unknown) {
-      if (preparedOpenWorkspace) {
-        await notifyWorkspaceImportAborted(recoveryImportId);
-      }
       await loadStats();
       setErrorState({
         title: '从恢复快照还原失败',
@@ -448,7 +462,7 @@ export function BackupPanel({
 
         <Button
           icon={<UploadOutlined />}
-          disabled={exporting || importing || recovering}
+          disabled={exporting || importing || recovering || externalLockActive}
           onClick={handlePickFile}
           data-testid="backup-import-btn"
         >
@@ -469,6 +483,16 @@ export function BackupPanel({
       <Typography.Text type="secondary" className={styles.helperText}>
         所有备份与恢复操作均在本地浏览器内完成，不经过任何外部服务器。导入前将展示数据预览并要求二次确认。
       </Typography.Text>
+
+      {externalLockActive && !importing && !recovering && (
+        <Alert
+          type="info"
+          showIcon
+          title="另一页面正在执行备份导入"
+          description="为防止并发导入冲突，请等待当前导入任务完成后再进行新的导入操作。"
+          data-testid="backup-concurrent-lock-alert"
+        />
+      )}
 
       {pendingRecovery !== null && (
         <Alert

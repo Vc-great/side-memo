@@ -62,6 +62,8 @@ export default function App() {
   const sourceViewMode = useWorkspaceStore((state) => state.sourceViewMode);
   const syncGeneration = useWorkspaceStore((state) => state.syncGeneration);
   const externalImportInProgress = useWorkspaceStore((state) => state.externalImportInProgress);
+  const importSyncError = useWorkspaceStore((state) => state.importSyncError);
+  const isWorkspaceLocked = externalImportInProgress || importSyncError !== null;
 
   const initialize = useWorkspaceStore((state) => state.initialize);
   const createNote = useWorkspaceStore((state) => state.createNote);
@@ -73,7 +75,9 @@ export default function App() {
   const deleteNote = useWorkspaceStore((state) => state.deleteNote);
   const prepareExternalImport = useWorkspaceStore((state) => state.prepareExternalImport);
   const completeExternalImport = useWorkspaceStore((state) => state.completeExternalImport);
+  const reloadAfterExternalImport = useWorkspaceStore((state) => state.reloadAfterExternalImport);
   const abortExternalImport = useWorkspaceStore((state) => state.abortExternalImport);
+  const syncExternalImportLock = useWorkspaceStore((state) => state.syncExternalImportLock);
   const setMobilePane = useWorkspaceStore((state) => state.setMobilePane);
   const setSourceViewMode = useWorkspaceStore((state) => state.setSourceViewMode);
   const toggleSourceViewMode = useWorkspaceStore((state) => state.toggleSourceViewMode);
@@ -130,12 +134,17 @@ export default function App() {
     };
   }, [flushAllNotes]);
 
-  // Cross-page consistency (R05): coordinate with Options backup imports while Side Panel stays open.
+  // Cross-page consistency (R05/R09): coordinate with Options backup imports across all open Side Panels.
   useEffect(() => {
     return subscribeWorkspaceImportSync({
       onPrepare: async (importId) => {
         const state = useWorkspaceStore.getState();
-        if (state.activeNoteId !== null && editorHandleRef.current) {
+        if (
+          !state.externalImportInProgress &&
+          state.importSyncError === null &&
+          state.activeNoteId !== null &&
+          editorHandleRef.current
+        ) {
           const liveMarkdown = editorHandleRef.current.getLatestMarkdown();
           const baseNote = state.notes.find((item) => item.id === state.activeNoteId);
           const currentContent = state.drafts[state.activeNoteId]?.content ?? baseNote?.content;
@@ -148,11 +157,19 @@ export default function App() {
       onCompleted: async (importId) => {
         await completeExternalImport(importId);
       },
-      onAborted: (importId) => {
-        abortExternalImport(importId);
+      onAborted: async (importId, requiresReload) => {
+        await abortExternalImport(importId, requiresReload);
+      },
+      onLockObserved: (lock) => {
+        syncExternalImportLock(lock);
       },
     });
-  }, [prepareExternalImport, completeExternalImport, abortExternalImport]);
+  }, [
+    prepareExternalImport,
+    completeExternalImport,
+    abortExternalImport,
+    syncExternalImportLock,
+  ]);
 
   const activeNote = useMemo(
     () => notes.find((note) => note.id === activeNoteId) ?? null,
@@ -264,6 +281,17 @@ export default function App() {
     }
   };
 
+  const handleRetryImportReload = async () => {
+    const ok = await reloadAfterExternalImport();
+    if (ok) {
+      message.success('已重新加载最新工作区数据');
+    } else if (useWorkspaceStore.getState().externalImportInProgress) {
+      message.info('外部备份导入仍在进行中，请等待导入完成');
+    } else {
+      message.error('重新加载工作区失败，请稍后重试');
+    }
+  };
+
   const handleTogglePin = async () => {
     if (!activeNote) {
       return;
@@ -313,12 +341,14 @@ export default function App() {
           key: 'pin',
           icon: activeNote.pinned ? <PushpinFilled /> : <PushpinOutlined />,
           label: activeNote.pinned ? '取消置顶' : '置顶笔记',
+          disabled: isWorkspaceLocked,
           onClick: () => void handleTogglePin(),
         },
         {
           key: 'move',
           icon: <FolderOutlined />,
           label: '移动到目录...',
+          disabled: isWorkspaceLocked,
           onClick: () => setMoveModalOpen(true),
         },
         {
@@ -341,6 +371,7 @@ export default function App() {
           icon: <DeleteOutlined />,
           label: '删除笔记（移入回收站）',
           danger: true,
+          disabled: isWorkspaceLocked,
           onClick: () => void handleDeleteActiveNote(),
         },
       ]
@@ -350,7 +381,15 @@ export default function App() {
     if (externalImportInProgress) {
       return (
         <span className={styles.statusSaving} data-testid="import-sync-status">
-          <SyncOutlined spin /> 正在同步外部导入...
+          <SyncOutlined spin /> 正在同步外部导入（已锁定写入）...
+        </span>
+      );
+    }
+
+    if (importSyncError !== null) {
+      return (
+        <span className={styles.statusError} data-testid="import-reload-failed-status">
+          <ExclamationCircleOutlined /> 工作区重载失败（已锁定编辑）
         </span>
       );
     }
@@ -414,6 +453,39 @@ export default function App() {
           />
         </Tooltip>
       </header>
+
+      {externalImportInProgress && (
+        <div className={styles.initErrorBanner}>
+          <Alert
+            type="info"
+            showIcon
+            data-testid="import-lock-banner"
+            title="正在执行外部备份导入，导入完成前已暂时锁定编辑与数据写入"
+          />
+        </div>
+      )}
+
+      {importSyncError !== null && (
+        <div className={styles.initErrorBanner}>
+          <Alert
+            type="error"
+            showIcon
+            data-testid="import-reload-error-alert"
+            title="外部导入后重新加载工作区失败，已保持只读以保护数据"
+            description={importSyncError}
+            action={
+              <Button
+                type="primary"
+                size="small"
+                onClick={() => void handleRetryImportReload()}
+                data-testid="retry-import-reload-btn"
+              >
+                重新加载工作区
+              </Button>
+            }
+          />
+        </div>
+      )}
 
       {initError && (
         <div className={styles.initErrorBanner}>
@@ -545,8 +617,13 @@ export default function App() {
                   aria-label="笔记标题"
                   className={styles.titleInput}
                   data-testid="note-title-input"
-                  disabled={externalImportInProgress}
-                  onChange={(event) => updateActiveDraft({ title: event.target.value })}
+                  disabled={isWorkspaceLocked}
+                  readOnly={isWorkspaceLocked}
+                  onChange={(event) => {
+                    if (!isWorkspaceLocked) {
+                      updateActiveDraft({ title: event.target.value });
+                    }
+                  }}
                 />
 
                 <div className={styles.editorHost}>
@@ -563,6 +640,7 @@ export default function App() {
                       noteId={activeNote.id}
                       value={activeDraft.content}
                       sourceMode={sourceViewMode}
+                      readOnly={isWorkspaceLocked}
                       editorHandleRef={editorHandleRef}
                       onChange={handleContentChange}
                       onExitSourceMode={() => void setSourceViewMode(false)}
@@ -581,6 +659,7 @@ export default function App() {
               <Button
                 type="primary"
                 icon={<FileAddOutlined />}
+                disabled={isWorkspaceLocked}
                 onClick={() => void handleCreateFirstNote()}
                 data-testid="empty-create-note-btn"
               >

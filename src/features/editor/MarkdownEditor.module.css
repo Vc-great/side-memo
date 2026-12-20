@@ -209,9 +209,18 @@
   outline: none;
 }
 
+.wysiwygHost[data-readonly='true'] {
+  opacity: 0.72;
+}
+
 .sourceTextarea:focus {
   border-color: var(--sm-accent, #2f54eb);
   background-color: var(--sm-surface, #ffffff);
+}
+
+.sourceTextarea:disabled {
+  opacity: 0.72;
+  cursor: not-allowed;
 }
 
 @media (min-width: 480px) {

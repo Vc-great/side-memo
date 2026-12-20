@@ -20,6 +20,7 @@ export interface NoteListItemProps {
   isActive: boolean;
   isCopied?: boolean;
   indented?: boolean;
+  writeLocked?: boolean;
   saveStatus?: SaveStatus;
   onSelect: (noteId: string) => void;
   onCopy: (noteId: string) => void;
@@ -35,6 +36,7 @@ export function NoteListItem({
   isActive,
   isCopied = false,
   indented = false,
+  writeLocked = false,
   saveStatus,
   onSelect,
   onCopy,
@@ -50,18 +52,21 @@ export function NoteListItem({
       key: 'pin',
       icon: note.pinned ? <PushpinFilled /> : <PushpinOutlined />,
       label: note.pinned ? '取消置顶' : '置顶',
+      disabled: writeLocked,
       onClick: () => onTogglePin(note.id),
     },
     {
       key: 'move',
       icon: <FolderOutlined />,
       label: '移动到...',
+      disabled: writeLocked,
       onClick: () => onRequestMove(note),
     },
     {
       key: 'rename',
       icon: <EditOutlined />,
       label: '重命名',
+      disabled: writeLocked,
       onClick: () => onRequestRename(note),
     },
     {
@@ -72,6 +77,7 @@ export function NoteListItem({
       icon: <DeleteOutlined />,
       label: '删除',
       danger: true,
+      disabled: writeLocked,
       onClick: () => onDelete(note.id),
     },
   ];
