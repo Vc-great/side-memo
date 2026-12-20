@@ -437,4 +437,68 @@ describe('Side Panel Notes Workspace', () => {
     });
     failSpy.mockRestore();
   });
+
+  it('R09: locks title, WYSIWYG, source mode, and tree writes during import and surfaces explicit reload recovery on reload failure', async () => {
+    const note = await noteRepository.create({
+      folderId: null,
+      title: '锁定前标题',
+      content: '锁定前正文',
+    });
+
+    renderSidepanelApp();
+
+    const wysiwygHost = await screen.findByTestId('wysiwyg-editor-host', {}, { timeout: 5000 });
+    await waitFor(() => {
+      expect(wysiwygHost.querySelector('.ProseMirror')).toHaveAttribute('contenteditable', 'true');
+    });
+
+    // Trigger external import prepare lock directly on workspaceStore.
+    const prep = await useWorkspaceStore.getState().prepareExternalImport('ui-lock-import');
+    expect(prep).toEqual({ ok: true, flushed: true });
+
+    // Verify UI banner, disabled title, readonly WYSIWYG, and disabled toolbar write buttons.
+    expect(await screen.findByTestId('import-lock-banner')).toBeInTheDocument();
+    expect(screen.getByTestId('note-title-input')).toBeDisabled();
+    expect(screen.getByTestId('new-note-btn')).toBeDisabled();
+    expect(screen.getByTestId('new-folder-btn')).toBeDisabled();
+    await waitFor(() => {
+      expect(wysiwygHost).toHaveAttribute('data-readonly', 'true');
+      expect(wysiwygHost.querySelector('.ProseMirror')).toHaveAttribute('contenteditable', 'false');
+    });
+
+    // Switch to source view during import -> textarea must be disabled & readOnly.
+    await useWorkspaceStore.getState().setSourceViewMode(true);
+    const sourceTextarea = await screen.findByTestId('markdown-source-textarea');
+    expect(sourceTextarea).toBeDisabled();
+    expect(sourceTextarea).toHaveAttribute('readonly');
+
+    // Simulate external storage update followed by a post-import reload failure.
+    await noteRepository.updateContent(note.id, {
+      title: '外部导入后新标题',
+      content: '外部导入后新正文',
+    });
+    const listFailSpy = vi
+      .spyOn(noteRepository, 'list')
+      .mockRejectedValueOnce(new Error('Reload storage I/O error'));
+
+    await useWorkspaceStore.getState().completeExternalImport('ui-lock-import');
+
+    // Reload failure alert with explicit recovery button appears; editing stays locked!
+    const reloadAlert = await screen.findByTestId('import-reload-error-alert');
+    expect(reloadAlert).toHaveTextContent('Reload storage I/O error');
+    expect(screen.getByTestId('note-title-input')).toBeDisabled();
+    expect(screen.getByTestId('markdown-source-textarea')).toBeDisabled();
+
+    // Restore storage and click explicit recovery button "重新加载工作区".
+    listFailSpy.mockRestore();
+    fireEvent.click(screen.getByTestId('retry-import-reload-btn'));
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('import-reload-error-alert')).not.toBeInTheDocument();
+      expect(screen.getByTestId('note-title-input')).not.toBeDisabled();
+      expect(screen.getByTestId('note-title-input')).toHaveValue('外部导入后新标题');
+      expect(screen.getByTestId('markdown-source-textarea')).not.toBeDisabled();
+      expect(screen.getByTestId('markdown-source-textarea')).toHaveValue('外部导入后新正文');
+    });
+  });
 });

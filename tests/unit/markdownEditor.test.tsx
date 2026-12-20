@@ -259,4 +259,83 @@ describe('MarkdownEditor (Milkdown Crepe)', () => {
     fireEvent.click(unsafeAnchor);
     expect(openSpy).not.toHaveBeenCalled();
   });
+
+  it('R09: enforces true readOnly mode across WYSIWYG and Markdown source editor and restores editing on unlock', async () => {
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <MarkdownEditor
+        noteId="readonly-note"
+        value={'# 锁定测试\n\n导入期间只读正文'}
+        sourceMode={false}
+        readOnly
+        onChange={onChange}
+      />,
+    );
+
+    const host = screen.getByTestId('wysiwyg-editor-host');
+    const proseMirror = await waitFor(
+      () => {
+        const el = host.querySelector('.ProseMirror');
+        expect(el).not.toBeNull();
+        expect(el).toHaveAttribute('contenteditable', 'false');
+        return el!;
+      },
+      { timeout: 5000 },
+    );
+
+    expect(host).toHaveAttribute('data-readonly', 'true');
+    expect(host).toHaveAttribute('aria-readonly', 'true');
+
+    // Attempt beforeinput inside WYSIWYG while readOnly -> prevented and no onChange.
+    const beforeInputEvent = new Event('beforeinput', { bubbles: true, cancelable: true });
+    proseMirror.dispatchEvent(beforeInputEvent);
+    expect(beforeInputEvent.defaultPrevented).toBe(true);
+    expect(onChange).not.toHaveBeenCalled();
+
+    // Switch to source mode while still readOnly -> textarea must be disabled & readOnly.
+    rerender(
+      <MarkdownEditor
+        noteId="readonly-note"
+        value={'# 锁定测试\n\n导入期间只读正文'}
+        sourceMode
+        readOnly
+        onChange={onChange}
+      />,
+    );
+
+    const textarea = screen.getByTestId('markdown-source-textarea');
+    expect(textarea).toBeDisabled();
+    expect(textarea).toHaveAttribute('readonly');
+    fireEvent.change(textarea, { target: { value: '不应触发修改' } });
+    expect(onChange).not.toHaveBeenCalled();
+
+    // Unlock readOnly -> both source mode and WYSIWYG become editable again.
+    rerender(
+      <MarkdownEditor
+        noteId="readonly-note"
+        value={'# 锁定测试\n\n导入期间只读正文'}
+        sourceMode
+        readOnly={false}
+        onChange={onChange}
+      />,
+    );
+
+    expect(textarea).not.toBeDisabled();
+    expect(textarea).not.toHaveAttribute('readonly');
+    fireEvent.change(textarea, { target: { value: '解锁后可正常编辑' } });
+    expect(onChange).toHaveBeenCalledWith('解锁后可正常编辑');
+
+    rerender(
+      <MarkdownEditor
+        noteId="readonly-note"
+        value={'解锁后可正常编辑'}
+        sourceMode={false}
+        readOnly={false}
+        onChange={onChange}
+      />,
+    );
+    await waitFor(() => {
+      expect(host.querySelector('.ProseMirror')).toHaveAttribute('contenteditable', 'true');
+    });
+  });
 });

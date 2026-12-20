@@ -8,6 +8,7 @@ import {
   searchNotes,
   UnsavedDraftError,
   useWorkspaceStore,
+  WorkspaceWriteLockedError,
 } from '@/stores/workspaceStore';
 
 describe('workspaceStore', () => {
@@ -470,5 +471,104 @@ describe('workspaceStore', () => {
     await expect(store.getState().retrySaveActiveNote()).resolves.toBe(true);
     const persisted = await noteRepository.getById(childNote.id);
     expect(persisted?.content).toBe('目录删除失败后应可继续重试保存');
+  });
+
+  it('R09: enforces unified store-level write protection for all mutations during import lock', async () => {
+    const store = createWorkspaceStore({ autosaveDebounceMs: 500 });
+    await store.getState().initialize();
+
+    const folder = await store.getState().createFolder('目录一');
+    const note = await store.getState().createNote(folder.id);
+    const trashed = await store.getState().createNote(null);
+    await store.getState().deleteNote(trashed.id);
+
+    const prep = await store.getState().prepareExternalImport('lock-guard-import');
+    expect(prep).toEqual({ ok: true, flushed: true });
+    expect(store.getState().externalImportInProgress).toBe(true);
+
+    // Every single data-mutating store operation must reject with WorkspaceWriteLockedError!
+    await expect(store.getState().createFolder('新目录')).rejects.toBeInstanceOf(
+      WorkspaceWriteLockedError,
+    );
+    await expect(store.getState().renameFolder(folder.id, '改名')).rejects.toBeInstanceOf(
+      WorkspaceWriteLockedError,
+    );
+    await expect(store.getState().deleteFolder(folder.id)).rejects.toBeInstanceOf(
+      WorkspaceWriteLockedError,
+    );
+    await expect(store.getState().createNote(null)).rejects.toBeInstanceOf(
+      WorkspaceWriteLockedError,
+    );
+    await expect(store.getState().renameNote(note.id, '改标题')).rejects.toBeInstanceOf(
+      WorkspaceWriteLockedError,
+    );
+    await expect(store.getState().moveNote(note.id, null)).rejects.toBeInstanceOf(
+      WorkspaceWriteLockedError,
+    );
+    await expect(store.getState().togglePinNote(note.id)).rejects.toBeInstanceOf(
+      WorkspaceWriteLockedError,
+    );
+    await expect(store.getState().deleteNote(note.id)).rejects.toBeInstanceOf(
+      WorkspaceWriteLockedError,
+    );
+    await expect(store.getState().restoreNote(trashed.id)).rejects.toBeInstanceOf(
+      WorkspaceWriteLockedError,
+    );
+    await expect(store.getState().hardDeleteNote(trashed.id)).rejects.toBeInstanceOf(
+      WorkspaceWriteLockedError,
+    );
+    await expect(store.getState().emptyTrash()).rejects.toBeInstanceOf(WorkspaceWriteLockedError);
+
+    // Draft updates and save retries are also blocked while locked.
+    store.getState().updateActiveDraft({ title: '不应写入', content: '不应写入' });
+    expect(store.getState().drafts).toEqual({});
+    await expect(store.getState().retrySaveActiveNote()).resolves.toBe(false);
+
+    store.getState().reset();
+  });
+
+  it('R09: keeps workspace locked when post-import reload fails and only unlocks after reloadAfterExternalImport succeeds', async () => {
+    const store = createWorkspaceStore({ autosaveDebounceMs: 500 });
+    await store.getState().initialize();
+
+    const note = await store.getState().createNote(null);
+    await store.getState().prepareExternalImport('reload-fail-import');
+
+    await noteRepository.updateContent(note.id, { content: '外部导入后的最新正文' });
+
+    // Fault inject: storage read fails when Side Panel attempts to reload after import completes.
+    const listSpy = vi
+      .spyOn(noteRepository, 'list')
+      .mockRejectedValueOnce(new Error('Storage read timeout after import'));
+
+    const reloaded = await store.getState().completeExternalImport('reload-fail-import');
+    expect(reloaded).toBe(false);
+    expect(store.getState().externalImportInProgress).toBe(false);
+    expect(store.getState().importSyncError).toContain('Storage read timeout after import');
+
+    // Workspace MUST remain write-locked until reload succeeds!
+    await expect(store.getState().createNote(null)).rejects.toSatisfy(
+      (err: unknown) => err instanceof WorkspaceWriteLockedError && err.reason === 'reload-failed',
+    );
+    await expect(store.getState().deleteNote(note.id)).rejects.toBeInstanceOf(
+      WorkspaceWriteLockedError,
+    );
+    await expect(store.getState().moveNote(note.id, null)).rejects.toBeInstanceOf(
+      WorkspaceWriteLockedError,
+    );
+    store.getState().updateActiveDraft({ content: '重载失败期间不可编辑' });
+    expect(store.getState().drafts[note.id]).toBeUndefined();
+
+    // Restore storage read and run explicit recovery action.
+    listSpy.mockRestore();
+    await expect(store.getState().reloadAfterExternalImport()).resolves.toBe(true);
+    expect(store.getState().importSyncError).toBeNull();
+    expect(store.getState().notes.find((n) => n.id === note.id)?.content).toBe(
+      '外部导入后的最新正文',
+    );
+
+    // Editing and writes now succeed normally again.
+    await expect(store.getState().createNote(null)).resolves.toBeDefined();
+    store.getState().reset();
   });
 });

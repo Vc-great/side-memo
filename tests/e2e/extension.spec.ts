@@ -1292,4 +1292,229 @@ test.describe('SideMemo Phase 2A Chrome Extension E2E Acceptance (A01–A15)', (
     await optionsPage.close();
     await page.close();
   });
+
+  test('Test 7 — Cross-page multi-SidePanel isolation, read-only lock & interrupted replace recovery (R09, R10)', async ({
+    context,
+    extensionId,
+  }) => {
+    const sidepanelA = await context.newPage();
+    await sidepanelA.setViewportSize({ width: 960, height: 800 });
+    const monitorsA = attachSafetyMonitors(sidepanelA);
+
+    await sidepanelA.goto(`chrome-extension://${extensionId}/sidepanel.html`);
+
+    // 1. Seed two notes in Side Panel A and save them cleanly
+    await sidepanelA.getByTestId('new-note-btn').click();
+    const editorA1 = await waitForEditorReady(sidepanelA);
+    await sidepanelA.getByTestId('note-title-input').fill('多实例笔记一');
+    await editorA1.click();
+    await sidepanelA.keyboard.type('初始内容一');
+    await waitForSaved(sidepanelA);
+    const note1Id = await sidepanelA.getByTestId('markdown-editor').getAttribute('data-note-id');
+
+    await sidepanelA.getByTestId('new-note-btn').click();
+    const editorA2 = await waitForEditorReady(sidepanelA);
+    await sidepanelA.getByTestId('note-title-input').fill('多实例笔记二');
+    await editorA2.click();
+    await sidepanelA.keyboard.type('初始内容二');
+    await waitForSaved(sidepanelA);
+    const note2Id = await sidepanelA.getByTestId('markdown-editor').getAttribute('data-note-id');
+    expect(note1Id).toBeTruthy();
+    expect(note2Id).toBeTruthy();
+
+    // 2. Open a SECOND Side Panel instance (B) simultaneously
+    const sidepanelB = await context.newPage();
+    await sidepanelB.setViewportSize({ width: 960, height: 800 });
+    const monitorsB = attachSafetyMonitors(sidepanelB);
+    await sidepanelB.goto(`chrome-extension://${extensionId}/sidepanel.html`);
+    await waitForEditorReady(sidepanelB);
+
+    // Side Panel A edits Note 1 (unsaved draft), Side Panel B edits Note 2 (unsaved draft)
+    await sidepanelA.getByTestId(`note-item-${note1Id}`).locator('button').first().click();
+    await waitForEditorReady(sidepanelA);
+    await sidepanelA.getByTestId('note-title-input').fill('多实例笔记一-来自A未落盘');
+
+    await sidepanelB.getByTestId(`note-item-${note2Id}`).locator('button').first().click();
+    await waitForEditorReady(sidepanelB);
+    await sidepanelB.getByTestId('note-title-input').fill('多实例笔记二-来自B未落盘');
+
+    // 3. Open Options page and execute merge import immediately (without waiting for debounce!)
+    const options = await context.newPage();
+    await options.setViewportSize({ width: 1100, height: 820 });
+    const optionsMonitors = attachSafetyMonitors(options);
+    await options.goto(`chrome-extension://${extensionId}/options.html`);
+
+    const importedNoteId = '11111111-1111-4111-8111-111111111111';
+    const backupPayload = {
+      app: 'SideMemo',
+      schemaVersion: 1,
+      exportedAt: new Date().toISOString(),
+      folders: [],
+      notes: [
+        {
+          id: importedNoteId,
+          folderId: null,
+          title: '多实例导入新增笔记',
+          content: '# 多实例同步成功',
+          pinned: false,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          revision: 1,
+          deletedAt: null,
+        },
+      ],
+    };
+
+    await options.getByTestId('backup-file-input').setInputFiles({
+      name: 'multi-panel-merge.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(backupPayload), 'utf-8'),
+    });
+    await expect(options.getByTestId('backup-import-confirm-modal')).toBeVisible();
+    await options.getByTestId('backup-confirm-import-btn').click();
+    await expect(options.getByTestId('backup-success-alert')).toBeVisible();
+    await expect(options.getByTestId('backup-stat-notes')).toHaveText('3');
+
+    // BOTH Side Panels must have flushed their own drafts AND reloaded all 3 notes cleanly!
+    await expect(sidepanelA.getByTestId('file-tree-list')).toContainText(
+      '多实例笔记一-来自A未落盘',
+    );
+    await expect(sidepanelA.getByTestId('file-tree-list')).toContainText(
+      '多实例笔记二-来自B未落盘',
+    );
+    await expect(sidepanelA.getByTestId('file-tree-list')).toContainText('多实例导入新增笔记');
+    await expect(sidepanelB.getByTestId('file-tree-list')).toContainText(
+      '多实例笔记一-来自A未落盘',
+    );
+    await expect(sidepanelB.getByTestId('file-tree-list')).toContainText(
+      '多实例笔记二-来自B未落盘',
+    );
+    await expect(sidepanelB.getByTestId('file-tree-list')).toContainText('多实例导入新增笔记');
+
+    // 4. Verify active exclusive lock enforces true read-only in Side Panel & concurrent lock banner in Options (R09)
+    await options.evaluate(async () => {
+      const chromeGlobal = globalThis as unknown as {
+        chrome: { storage: { local: { set: (items: Record<string, unknown>) => Promise<void> } } };
+      };
+      const now = new Date().toISOString();
+      await chromeGlobal.chrome.storage.local.set({
+        'sidememo:v1:meta:import-lock': {
+          importId: 'e2e-active-lock-test',
+          ownerId: 'e2e-other-options-tab',
+          mode: 'replace',
+          phase: 'importing',
+          startedAt: now,
+          heartbeatAt: now,
+          leaseDurationMs: 15_000,
+        },
+      });
+    });
+
+    await expect(options.getByTestId('backup-concurrent-lock-alert')).toBeVisible();
+    await expect(options.getByTestId('backup-import-btn')).toBeDisabled();
+    await expect(sidepanelA.getByTestId('import-lock-banner')).toBeVisible();
+    await expect(sidepanelA.getByTestId('note-title-input')).toBeDisabled();
+    await expect(sidepanelA.getByTestId('new-note-btn')).toBeDisabled();
+    await expect(
+      sidepanelA.locator('[data-testid="wysiwyg-editor-host"] .ProseMirror'),
+    ).toHaveAttribute('contenteditable', 'false');
+
+    // Release active lock and publish completion sync marker -> both unlock cleanly
+    await options.evaluate(async () => {
+      const chromeGlobal = globalThis as unknown as {
+        chrome: {
+          storage: {
+            local: {
+              set: (items: Record<string, unknown>) => Promise<void>;
+              remove: (keys: string | string[]) => Promise<void>;
+            };
+          };
+        };
+      };
+      await chromeGlobal.chrome.storage.local.set({
+        'sidememo:v1:meta:import-sync': {
+          importId: 'e2e-active-lock-test',
+          mode: 'replace',
+          completedAt: new Date().toISOString(),
+        },
+      });
+      await chromeGlobal.chrome.storage.local.remove('sidememo:v1:meta:import-lock');
+    });
+
+    await expect(options.getByTestId('backup-concurrent-lock-alert')).toHaveCount(0);
+    await expect(options.getByTestId('backup-import-btn')).toBeEnabled();
+    await expect(sidepanelA.getByTestId('import-lock-banner')).toHaveCount(0);
+    await expect(sidepanelA.getByTestId('note-title-input')).toBeEnabled();
+    await expect(
+      sidepanelA.locator('[data-testid="wysiwyg-editor-host"] .ProseMirror'),
+    ).toHaveAttribute('contenteditable', 'true');
+
+    // 5. Simulate interrupted replace import recovery snapshot -> verify Options recovery banner & one-click restore (R10)
+    await options.evaluate(async () => {
+      const chromeGlobal = globalThis as unknown as {
+        chrome: {
+          storage: {
+            local: {
+              get: (keys: null) => Promise<Record<string, unknown>>;
+              set: (items: Record<string, unknown>) => Promise<void>;
+            };
+          };
+        };
+      };
+      const all = await chromeGlobal.chrome.storage.local.get(null);
+      const previousEntries: Record<string, unknown> = {};
+      for (const [key, value] of Object.entries(all)) {
+        if (key.startsWith('sidememo:v1:folders:') || key.startsWith('sidememo:v1:notes:')) {
+          previousEntries[key] = value;
+        }
+      }
+      const now = new Date().toISOString();
+      const crashedNoteId = '22222222-2222-4222-8222-222222222222';
+      await chromeGlobal.chrome.storage.local.set({
+        'sidememo:v1:meta:replace-recovery': {
+          importId: 'e2e-interrupted-replace',
+          schemaVersion: 1,
+          phase: 'cleaning',
+          createdAt: now,
+          updatedAt: now,
+          previousEntries,
+          newlyAddedKeys: [`sidememo:v1:notes:${crashedNoteId}`],
+          expectedTargetKeys: [`sidememo:v1:notes:${crashedNoteId}`],
+          lastError: null,
+        },
+        [`sidememo:v1:notes:${crashedNoteId}`]: {
+          id: crashedNoteId,
+          folderId: null,
+          title: '中断残留的半成品笔记',
+          content: '应被恢复操作清除',
+          pinned: false,
+          createdAt: now,
+          updatedAt: now,
+          revision: 1,
+          deletedAt: null,
+        },
+      });
+    });
+
+    await options.reload();
+    await expect(options.getByTestId('backup-recovery-alert')).toBeVisible();
+    await expect(options.getByTestId('backup-stat-notes')).toHaveText('4');
+
+    await options.getByTestId('backup-recover-snapshot-btn').click();
+    await expect(options.getByTestId('backup-recovery-alert')).toHaveCount(0);
+    await expect(options.getByTestId('backup-success-alert')).toContainText(
+      '已从恢复快照还原原数据',
+    );
+    await expect(options.getByTestId('backup-stat-notes')).toHaveText('3');
+    await expect(sidepanelA.getByTestId('file-tree-list')).not.toContainText(
+      '中断残留的半成品笔记',
+    );
+
+    monitorsA.assertClean();
+    monitorsB.assertClean();
+    optionsMonitors.assertClean();
+    await options.close();
+    await sidepanelB.close();
+    await sidepanelA.close();
+  });
 });

@@ -5,6 +5,7 @@ import zhCN from 'antd/locale/zh_CN';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { BackupPanel } from '@/features/backup/BackupPanel';
+import { backupRepository, createBackupRepository } from '@/repositories/backupRepository';
 import { folderRepository } from '@/repositories/folderRepository';
 import { noteRepository } from '@/repositories/noteRepository';
 import {
@@ -507,5 +508,131 @@ describe('BackupPanel', () => {
     expect(notes).toHaveLength(1);
     expect(notes[0]?.title).toBe('中断前的原始笔记');
     expect(notes[0]?.content).toBe('恢复后必须完整回来');
+  });
+
+  it('R09: rejects concurrent import when two Options BackupPanel instances submit simultaneously', async () => {
+    const user = userEvent.setup();
+    const now = '2026-12-20T10:00:00.000Z';
+
+    const payloadA: BackupPayload = {
+      app: 'SideMemo',
+      schemaVersion: 1,
+      exportedAt: now,
+      folders: [],
+      notes: [
+        {
+          id: crypto.randomUUID(),
+          folderId: null,
+          title: '选项页 A 导入笔记',
+          content: '来自 A',
+          pinned: false,
+          createdAt: now,
+          updatedAt: now,
+          revision: 1,
+          deletedAt: null,
+        },
+      ],
+    };
+
+    const payloadB: BackupPayload = {
+      app: 'SideMemo',
+      schemaVersion: 1,
+      exportedAt: now,
+      folders: [],
+      notes: [
+        {
+          id: crypto.randomUUID(),
+          folderId: null,
+          title: '选项页 B 导入笔记',
+          content: '不应并发写入',
+          pinned: false,
+          createdAt: now,
+          updatedAt: now,
+          revision: 1,
+          deletedAt: null,
+        },
+      ],
+    };
+
+    let releaseFirstImport!: () => void;
+    const firstImportStarted = new Promise<void>((resolve) => {
+      releaseFirstImport = resolve;
+    });
+    let allowFirstImportFinish!: () => void;
+    const finishGate = new Promise<void>((resolve) => {
+      allowFirstImportFinish = resolve;
+    });
+
+    const slowRepoA = createBackupRepository();
+    const realImportA = slowRepoA.importBackup.bind(slowRepoA);
+    const wrappedRepoA = {
+      ...slowRepoA,
+      async importBackup(
+        payload: BackupPayload,
+        mode: 'merge' | 'replace',
+        opts?: { importId?: string },
+      ) {
+        releaseFirstImport();
+        await finishGate;
+        return realImportA(payload, mode, opts);
+      },
+    };
+
+    const repoBImportSpy = vi.spyOn(backupRepository, 'importBackup');
+
+    render(
+      <ConfigProvider locale={zhCN} theme={sideMemoTheme}>
+        <AntdApp>
+          <div data-testid="options-page-a">
+            <BackupPanel backupRepo={wrappedRepoA} />
+          </div>
+          <div data-testid="options-page-b">
+            <BackupPanel backupRepo={backupRepository} />
+          </div>
+        </AntdApp>
+      </ConfigProvider>,
+    );
+
+    const panelA = screen.getByTestId('options-page-a');
+    const panelB = screen.getByTestId('options-page-b');
+
+    // Open confirm modals in BOTH Options pages before starting.
+    await user.upload(
+      within(panelA).getByTestId('backup-file-input') as HTMLInputElement,
+      createJsonFile(JSON.stringify(payloadA), 'a.json'),
+    );
+    await user.upload(
+      within(panelB).getByTestId('backup-file-input') as HTMLInputElement,
+      createJsonFile(JSON.stringify(payloadB), 'b.json'),
+    );
+
+    const confirmButtons = await screen.findAllByTestId('backup-confirm-import-btn');
+    expect(confirmButtons).toHaveLength(2);
+
+    // Trigger Panel A import first, wait until it enters importBackup holding the lock.
+    await user.click(confirmButtons[0]!);
+    await firstImportStarted;
+
+    // Now Panel B attempts to confirm import concurrently -> must be blocked immediately!
+    await user.click(confirmButtons[1]!);
+
+    await waitFor(() => {
+      expect(within(panelB).getByTestId('backup-error-alert')).toHaveTextContent(
+        '已有另一项备份导入正在进行中',
+      );
+    });
+    expect(repoBImportSpy).not.toHaveBeenCalled();
+
+    // Release Panel A -> Panel A succeeds cleanly.
+    allowFirstImportFinish();
+    await waitFor(() => {
+      expect(within(panelA).getByTestId('backup-success-alert')).toHaveTextContent(
+        '合并导入已完成',
+      );
+    });
+
+    const storedTitles = (await noteRepository.list()).map((n) => n.title);
+    expect(storedTitles).toContain('选项页 A 导入笔记');
+    expect(storedTitles).not.toContain('选项页 B 导入笔记');
   });
 });

@@ -880,4 +880,65 @@ describe('backupRepository and workspacePrefsRepository', () => {
     });
     expect(external['external:custom:key']).toBe('keep-external');
   });
+
+  it('R10: passes post-import consistency check when Chrome storage returns objects with sorted property keys', async () => {
+    const baseClient = createChromeLocalStorageClient();
+    const sortKeysRecursively = (val: unknown): unknown => {
+      if (Array.isArray(val)) {
+        return val.map(sortKeysRecursively);
+      }
+      if (typeof val === 'object' && val !== null) {
+        const sorted: Record<string, unknown> = {};
+        for (const k of Object.keys(val as Record<string, unknown>).sort()) {
+          sorted[k] = sortKeysRecursively((val as Record<string, unknown>)[k]);
+        }
+        return sorted;
+      }
+      return val;
+    };
+
+    const chromeKeySortedClient: StorageClient = {
+      ...baseClient,
+      async getByPrefix(prefix) {
+        const raw = await baseClient.getByPrefix(prefix);
+        const reordered: Record<string, unknown> = {};
+        for (const [key, value] of Object.entries(raw)) {
+          reordered[key] = sortKeysRecursively(value);
+        }
+        return reordered;
+      },
+    };
+
+    const repo = createBackupRepository(chromeKeySortedClient);
+    await noteRepository.create({ title: '旧笔记', content: '旧内容' });
+
+    const now = '2026-12-20T10:30:00.000Z';
+    const incomingId = crypto.randomUUID();
+    const incomingPayload: BackupPayload = {
+      app: 'SideMemo',
+      schemaVersion: 1,
+      exportedAt: now,
+      folders: [],
+      notes: [
+        {
+          id: incomingId,
+          folderId: null,
+          title: '键顺序重排兼容笔记',
+          content: '# Chrome LevelDB 键序重排测试',
+          pinned: false,
+          createdAt: now,
+          updatedAt: now,
+          revision: 1,
+          deletedAt: null,
+        },
+      ],
+    };
+
+    const result = await repo.importBackup(incomingPayload, 'replace');
+    expect(result.importedNotes).toBe(1);
+    await expect(repo.getPendingReplaceRecovery()).resolves.toBeNull();
+    await expect(noteRepository.getById(incomingId)).resolves.toMatchObject({
+      title: '键顺序重排兼容笔记',
+    });
+  });
 });
