@@ -1,0 +1,95 @@
+.wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.notice {
+  margin: 0;
+}
+
+.sectionTitle {
+  font-size: var(--sm-font-size-base);
+  font-weight: 600;
+  color: var(--sm-text);
+  margin: 4px 0 0;
+}
+
+.actionGroup {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.inlineMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: var(--sm-font-size-secondary);
+  word-break: break-all;
+}
+
+.secondaryText {
+  font-size: var(--sm-font-size-secondary);
+  color: var(--sm-text-muted);
+}
+
+.resultBox {
+  padding: 10px 12px;
+  background-color: var(--sm-bg);
+  border: 1px solid var(--sm-border);
+  border-radius: 6px;
+  min-width: 0;
+}
+
+.resultPre {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  background-color: var(--sm-surface);
+  border: 1px solid var(--sm-border);
+  border-radius: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: var(--sm-font-size-secondary);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.contextGrid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+@media (min-width: 640px) {
+  .contextGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.contextCard {
+  padding: 10px 12px;
+  border: 1px solid var(--sm-border);
+  border-radius: 6px;
+  background-color: var(--sm-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.contextHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
