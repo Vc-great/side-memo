@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { folderRepository } from '@/repositories/folderRepository';
 import { noteRepository } from '@/repositories/noteRepository';
 import { workspacePrefsRepository } from '@/repositories/workspacePrefsRepository';
 import {
@@ -387,5 +388,87 @@ describe('workspaceStore', () => {
     expect(store.getState().notes.find((item) => item.id === note.id)?.content).toBe(
       '外部导入覆盖后的正文',
     );
+  });
+
+  it('R11 fault injection: preserves unsaved draft and retry capability when both autosave and deleteNote fail', async () => {
+    const store = createWorkspaceStore({ autosaveDebounceMs: 500 });
+    await store.getState().initialize();
+
+    const note = await store.getState().createNote(null);
+    store.getState().updateActiveDraft({ title: '已保存标题', content: '已保存正文' });
+    await store.getState().flushActiveNote();
+
+    // Fault inject: autosave fails AND subsequent forced softDelete also fails.
+    const updateSpy = vi
+      .spyOn(noteRepository, 'updateContent')
+      .mockRejectedValue(new Error('Storage I/O error'));
+    const softDeleteSpy = vi
+      .spyOn(noteRepository, 'softDelete')
+      .mockRejectedValueOnce(new Error('Soft delete storage write failed'));
+
+    store.getState().updateActiveDraft({
+      title: '删除失败必须保留的标题',
+      content: '删除失败时不能清理草稿和重试能力',
+    });
+
+    // First delete attempt blocked by UnsavedDraftError.
+    await expect(store.getState().deleteNote(note.id)).rejects.toBeInstanceOf(UnsavedDraftError);
+
+    // User chooses forceDiscardUnsaved, but softDelete itself fails!
+    await expect(
+      store.getState().deleteNote(note.id, { forceDiscardUnsaved: true }),
+    ).rejects.toThrow('Soft delete storage write failed');
+
+    // Note, draft, error status, and autosave coordinator entry MUST remain intact!
+    expect(store.getState().notes.some((item) => item.id === note.id)).toBe(true);
+    expect(store.getState().trashedNotes).toHaveLength(0);
+    expect(store.getState().drafts[note.id]).toEqual({
+      title: '删除失败必须保留的标题',
+      content: '删除失败时不能清理草稿和重试能力',
+    });
+    expect(store.getState().saveStatusByNoteId[note.id]).toBe('error');
+
+    // Once storage recovers, retrying save MUST succeed and persist the preserved draft.
+    updateSpy.mockRestore();
+    softDeleteSpy.mockRestore();
+
+    await expect(store.getState().retrySaveActiveNote()).resolves.toBe(true);
+    expect(store.getState().saveStatusByNoteId[note.id]).toBe('saved');
+    expect(store.getState().drafts[note.id]).toBeUndefined();
+
+    const persisted = await noteRepository.getById(note.id);
+    expect(persisted?.title).toBe('删除失败必须保留的标题');
+    expect(persisted?.content).toBe('删除失败时不能清理草稿和重试能力');
+  });
+
+  it('R11 fault injection: preserves child draft and retry capability when folder softDelete fails after forceDiscardUnsaved', async () => {
+    const store = createWorkspaceStore({ autosaveDebounceMs: 500 });
+    await store.getState().initialize();
+
+    const folder = await store.getState().createFolder('故障目录');
+    const childNote = await store.getState().createNote(folder.id);
+
+    const updateSpy = vi
+      .spyOn(noteRepository, 'updateContent')
+      .mockRejectedValue(new Error('Autosave failed'));
+    const folderDeleteSpy = vi
+      .spyOn(folderRepository, 'softDelete')
+      .mockRejectedValueOnce(new Error('Folder softDelete failed'));
+
+    store.getState().updateActiveDraft({ content: '目录删除失败后应可继续重试保存' });
+
+    await expect(
+      store.getState().deleteFolder(folder.id, 'move-to-trash', { forceDiscardUnsaved: true }),
+    ).rejects.toThrow('Folder softDelete failed');
+
+    expect(store.getState().folders.some((item) => item.id === folder.id)).toBe(true);
+    expect(store.getState().drafts[childNote.id]?.content).toBe('目录删除失败后应可继续重试保存');
+
+    updateSpy.mockRestore();
+    folderDeleteSpy.mockRestore();
+
+    await expect(store.getState().retrySaveActiveNote()).resolves.toBe(true);
+    const persisted = await noteRepository.getById(childNote.id);
+    expect(persisted?.content).toBe('目录删除失败后应可继续重试保存');
   });
 });

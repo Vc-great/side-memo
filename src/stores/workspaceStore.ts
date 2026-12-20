@@ -736,9 +736,9 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
           );
         }
 
-        getCoordinator().cancelNote(id);
-
         await noteRepo.softDelete(id);
+
+        getCoordinator().cancelNote(id);
 
         const [notes, trashedNotes] = await Promise.all([
           noteRepo.list(),

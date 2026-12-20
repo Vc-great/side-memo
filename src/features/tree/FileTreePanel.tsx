@@ -132,7 +132,11 @@ export function FileTreePanel({
           okText: '仍要新建',
           cancelText: '留在当前笔记',
           onOk: async () => {
-            await createNote(folderId, { forceSwitchOnSaveError: true });
+            try {
+              await createNote(folderId, { forceSwitchOnSaveError: true });
+            } catch (createError: unknown) {
+              message.error(createError instanceof Error ? createError.message : '新建笔记失败');
+            }
           },
         });
         return;
@@ -153,7 +157,11 @@ export function FileTreePanel({
           okText: '仍要切换',
           cancelText: '留在当前笔记',
           onOk: async () => {
-            await selectNote(noteId, { forceSwitchOnSaveError: true });
+            try {
+              await selectNote(noteId, { forceSwitchOnSaveError: true });
+            } catch (selectError: unknown) {
+              message.error(selectError instanceof Error ? selectError.message : '切换笔记失败');
+            }
           },
         });
         return;
@@ -201,12 +209,16 @@ export function FileTreePanel({
           okType: 'danger',
           cancelText: '取消',
           onOk: async () => {
-            await deleteFolder(targetFolder.id, noteAction, { forceDiscardUnsaved: true });
-            message.success(
-              noteAction === 'move-to-trash'
-                ? `已删除目录「${folderName}」并将目录内笔记移入回收站`
-                : `已删除目录「${folderName}」`,
-            );
+            try {
+              await deleteFolder(targetFolder.id, noteAction, { forceDiscardUnsaved: true });
+              message.success(
+                noteAction === 'move-to-trash'
+                  ? `已删除目录「${folderName}」并将目录内笔记移入回收站`
+                  : `已删除目录「${folderName}」`,
+              );
+            } catch (deleteError: unknown) {
+              message.error(deleteError instanceof Error ? deleteError.message : '删除目录失败');
+            }
           },
         });
         return;
@@ -255,8 +267,12 @@ export function FileTreePanel({
           okType: 'danger',
           cancelText: '取消',
           onOk: async () => {
-            await deleteNote(noteId, { forceDiscardUnsaved: true });
-            message.success('已移入回收站');
+            try {
+              await deleteNote(noteId, { forceDiscardUnsaved: true });
+              message.success('已移入回收站');
+            } catch (deleteError: unknown) {
+              message.error(deleteError instanceof Error ? deleteError.message : '删除笔记失败');
+            }
           },
         });
         return;

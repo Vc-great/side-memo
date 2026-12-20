@@ -293,8 +293,12 @@ export default function App() {
           okType: 'danger',
           cancelText: '取消',
           onOk: async () => {
-            await deleteNote(noteId, { forceDiscardUnsaved: true });
-            message.success('已移入回收站');
+            try {
+              await deleteNote(noteId, { forceDiscardUnsaved: true });
+              message.success('已移入回收站');
+            } catch (deleteError: unknown) {
+              message.error(deleteError instanceof Error ? deleteError.message : '删除失败');
+            }
           },
         });
         return;
