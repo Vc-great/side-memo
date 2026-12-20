@@ -22,6 +22,19 @@ describe('createChromeLocalStorageClient', () => {
     await expect(client.get('sidememo:phase1:other:keep')).resolves.toBe('c');
   });
 
+  it('writes multiple entries atomically via setMany and ignores empty payloads', async () => {
+    await client.setMany({});
+    await expect(client.getByPrefix('sidememo:v1:')).resolves.toEqual({});
+
+    await client.setMany({
+      'sidememo:v1:notes:a': { title: 'A' },
+      'sidememo:v1:notes:b': { title: 'B' },
+    });
+
+    await expect(client.get('sidememo:v1:notes:a')).resolves.toEqual({ title: 'A' });
+    await expect(client.get('sidememo:v1:notes:b')).resolves.toEqual({ title: 'B' });
+  });
+
   it.each([
     ['empty string', ''],
     ['whitespace only', '   '],

@@ -2,23 +2,33 @@
 
 SideMemo 是一个轻量级、本地优先（Local-first）的开源 Chrome 侧边栏笔记扩展，基于 Manifest V3 与 WXT 构建。
 
-> **当前阶段：Phase 1（工程初始化与技术验证）**
-> 本阶段仅建立扩展工程骨架、最小权限 Manifest、统一 Ant Design UI 与响应式布局基础（默认简体中文界面）、Chrome Storage 本地存储边界、自动化测试与 CI 流程，尚未包含正式笔记管理、Markdown 编辑器或同步功能。
+> **当前阶段：Phase 2A（笔记核心功能）**
+> 本阶段已交付完整的本地离线 Markdown 笔记工作区：严格二级文件树、类 Typora 所见即所得（WYSIWYG）Milkdown Crepe 编辑器、防竞态自动保存、全局搜索、回收站与恢复、Options JSON 备份恢复与单篇 Markdown（`.md`）导出，以及覆盖 `320–1600px` 的实时响应式布局。多设备云同步已规划至下一阶段 **Phase 2B**（本阶段未实现，保持 100% 本地离线）。
+
+## 核心功能（Phase 2A）
+
+- **严格二级文件树**：根目录支持一级文件夹与根目录笔记，文件夹下仅支持二级笔记（禁止多级嵌套）；支持目录新建/重命名/删除（非空目录默认将子笔记移回根目录防误删）、笔记新建/置顶/移动、展开状态与上次打开笔记自动恢复。
+- **所见即所得 Markdown 编辑器**：基于 Milkdown Crepe（`CrepeBuilder`）构建，支持 CommonMark + GFM（标题、列表、任务列表、引用、表格、15 种精选语言代码块语法高亮）、选区悬浮格式化工具栏、中文界面标签与 Markdown 源码视图切换，并以纯 Markdown 字符串作为唯一持久化格式（`preserveSource: true`）。
+- **可靠自动保存**：防抖落盘 + 单笔记串行写入队列 + 切笔记/切模式/页面隐藏强制刷盘；存储异常时完整保留内存草稿并提供手动重试。
+- **全局实时搜索**：同时匹配标题与正文，结果直接展示所属目录名称与正文摘要，点击即可定位编辑。
+- **简易回收站与防孤儿恢复**：删除笔记软删除进入回收站，支持恢复（若原目录已删则自动回退至根目录）、单条彻底删除与清空回收站。
+- **备份恢复与导出**：支持侧边栏单篇导出 `.md` 文件；Options 页面提供全量 JSON 备份导出、导入前严格 Schema 校验与摘要预览，以及“合并导入 / 覆盖导入”双模式显式确认。
+- **全宽度响应式与最小权限**：实时适配 `320–479px`（窄屏单栏）、`480–767px`（常规单栏）与 `768–1600px`（宽屏左右分栏），拖动跨断点不卸载编辑器、不丢失草稿；仅声明 `sidePanel` 与 `storage` 两项最小权限，零远程代码、零外部 CDN/字体、零遥测。
 
 ## 技术栈
 
 - **扩展框架**：WXT（官方 React + TypeScript 模板）
-- **扩展规范**：Chrome Manifest V3
+- **扩展规范**：Chrome Manifest V3（仅 `sidePanel` + `storage` 最小权限）
 - **前端框架**：React 19 + TypeScript（`strict` 模式）
-- **UI 与样式**：Ant Design v6（默认主题算法 + `zh_CN` 简体中文，统一 14px 正文 / 13px 辅助 / 15–16px 卡片标题 / 18px 页面标题 / 32px 控件高度）+ CSS Modules（CSS Grid / Flexbox / Media Queries，断点 `320–479px` / `480–767px` / `768px+`）
-- **本地存储**：Chrome Storage API（`chrome.storage.local`，经由 Repository 边界访问）
+- **状态管理与数据校验**：Zustand v5 + Zod v4
+- **Markdown 编辑器**：Milkdown Crepe（`@milkdown/crepe` `CrepeBuilder` 按需组合 8 项核心特性 + 15 种精选按需加载 CodeMirror 6 语言包）
+- **UI 与样式**：Ant Design v6（默认主题算法 + `zh_CN` 简体中文，统一 14px UI 正文 / 15–16px 编辑器正文 / 13px 辅助 / 15–16px 卡片标题 / 18px 页面标题 / 32px 控件高度）+ CSS Modules（原生 CSS Grid / Flexbox / Media Queries，断点 `320–479px` / `480–767px` / `768px+`）
+- **本地存储**：Chrome Storage API（`chrome.storage.local`，经由 Repository 边界与严格命名空间前缀访问）
 - **包管理**：pnpm（通过 `pnpm-lock.yaml` 锁定依赖）
 - **代码规范**：ESLint + Prettier
 - **测试体系**：Vitest（单元测试 + `@webext-core/fake-browser`）+ Playwright（真实构建产物 E2E 测试）
 - **CI**：GitHub Actions
 - **开源协议**：MIT
-
-> Zustand、Zod 等业务阶段依赖已按规划推迟至 Phase 2 安装，避免引入未使用的依赖。
 
 ## 环境要求
 
@@ -46,7 +56,7 @@ pnpm dev
 4. 点击 **加载已解压的扩展程序（Load unpacked）**，按第 1 步选择的模式加载对应目录：
    - 生产构建选择 `.output/chrome-mv3`；
    - 开发构建选择 `.output/chrome-mv3-dev`。
-5. 将 **SideMemo** 固定到工具栏，点击扩展图标即可打开 Chrome 侧边栏；在扩展详情中点击 **扩展程序选项** 可打开独立 Options 页面。
+5. 将 **SideMemo** 固定到工具栏，点击扩展图标即可打开 Chrome 侧边栏；在侧边栏顶栏点击 **设置** 或在扩展详情中点击 **扩展程序选项** 可打开独立 Options 页面。
 
 ## 常用命令
 
@@ -71,21 +81,30 @@ side-memo/
 ├── src/
 │   ├── entrypoints/
 │   │   ├── background.ts      # MV3 Service Worker（Side Panel 行为配置与消息处理）
-│   │   ├── sidepanel/         # Chrome 侧边栏主界面入口
-│   │   └── options/           # 独立设置页面入口
-│   ├── components/            # 通用 UI 组件（BrandMark、StorageProbeCard）
-│   ├── repositories/          # 本地存储访问边界与 Phase 1 存储验证仓储
-│   ├── services/              # 跨入口 Runtime 消息封装
+│   │   ├── sidepanel/         # Chrome 侧边栏笔记工作区入口
+│   │   └── options/           # 独立设置页面入口（JSON 备份恢复与存储诊断）
+│   ├── components/            # 跨入口通用展示组件（BrandMark）
+│   ├── features/
+│   │   ├── autosave/          # 防抖与单笔记串行写入自动保存协调器
+│   │   ├── backup/            # Options 本地 JSON 备份导出与导入确认面板
+│   │   ├── editor/            # Milkdown Crepe WYSIWYG 编辑器、中文词条、精选语言与链接安全
+│   │   └── tree/              # 二级文件树、全局搜索、笔记条目、弹窗与回收站面板
+│   ├── repositories/          # Chrome Storage 访问边界（文件夹、笔记、偏好、备份与诊断仓储）
+│   ├── schemas/               # Zod v4 实体 Schema 与备份信封校验
+│   ├── services/              # 跨入口 Runtime 消息封装与响应守卫
+│   ├── stores/                # Zustand v5 工作区状态管理（workspaceStore）
 │   ├── styles/                # 全局样式、CSS 变量与统一 Ant Design 主题配置
-│   └── types/                 # 共享 TypeScript 类型定义
+│   ├── types/                 # 共享 TypeScript 协议与存储类型定义
+│   └── utils/                 # 纯工具函数（单篇 .md 与 .json 文件本地导出）
 ├── public/icon/               # 扩展 PNG 图标（16/32/48/128）
 ├── tests/
 │   ├── unit/                  # Vitest 单元测试
-│   └── e2e/                   # Playwright 扩展 E2E 测试
+│   └── e2e/                   # Playwright 真实扩展产物 E2E 测试
 ├── docs/
 │   ├── architecture.md        # 系统架构与 MV3 设计说明
 │   ├── roadmap.md             # 分阶段开发路线
-│   └── reports/               # 阶段验收报告
+│   ├── design/                # 阶段产品与技术设计文档
+│   └── reports/               # 阶段验收报告与多宽度实测截图
 ├── .github/workflows/ci.yml   # GitHub Actions CI 工作流
 ├── AGENTS.md                  # AI Agent 与协作者工程规范
 └── wxt.config.ts              # WXT 与 Manifest V3 配置
@@ -95,8 +114,10 @@ side-memo/
 
 - [系统架构说明](docs/architecture.md)
 - [分阶段开发路线](docs/roadmap.md)
+- [Phase 2A 产品与技术设计文档](docs/design/phase-2a-product-design.md)
 - [开发与 Agent 协作规范](AGENTS.md)
 - [Phase 1 验收报告](docs/reports/phase-1-acceptance.md)
+- [Phase 2A 验收报告](docs/reports/phase-2a-acceptance.md)
 
 ## 开源协议
 

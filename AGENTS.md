@@ -9,27 +9,36 @@
 SideMemo 采用单仓库、按职责分层的 WXT + React + TypeScript 架构，源码根目录为 `src/`（对应 `wxt.config.ts` 中的 `srcDir: 'src'`，路径别名 `@/*` 与 `~/*` 指向 `src/*`）：
 
 - `src/entrypoints/background.ts`：MV3 Background Service Worker。负责配置 `sidePanel.setPanelBehavior`、监听扩展生命周期事件与处理跨入口消息。**严禁在内存中保存需要跨休眠持久化的业务状态。**
-- `src/entrypoints/sidepanel/`：侧边栏主界面入口。负责轻量、清晰且具备响应式能力的日常交互 UI，实时适配窄屏（320–479px）、常规（480–767px）到宽屏（768px 及以上，最高验证至 1600px）。
-- `src/entrypoints/options/`：独立设置页面（`open_in_tab: true`）。承载配置、数据管理、诊断与后续备份导入导出能力。
-- `src/components/`：跨页面复用的展示/交互组件，样式统一使用 CSS Modules（`*.module.css`）。
-- `src/repositories/`：本地数据持久化边界。所有对 `chrome.storage` / `browser.storage` 的读写必须通过本层封装，禁止在 UI 组件中散落原始存储调用。
-- `src/services/`：跨入口通信与浏览器能力桥接（如 `runtime.sendMessage` 封装）。
-- `src/styles/`：全局 CSS reset/CSS 变量与 Ant Design `ThemeConfig` 配置。
+- `src/entrypoints/sidepanel/`：侧边栏主界面入口。承载笔记工作区主壳（二级文件树 + 懒加载 WYSIWYG Markdown 编辑器 + 自动保存状态栏），实时适配窄屏（320–479px）、常规（480–767px）到宽屏（768px 及以上，最高验证至 1600px）。
+- `src/entrypoints/options/`：独立设置页面（`open_in_tab: true`）。承载本地 JSON 备份导出/导入确认流、扩展运行摘要与只读存储诊断信息。
+- `src/components/`：跨页面复用的通用展示/交互组件，样式统一使用 CSS Modules（`*.module.css`）。
+- `src/features/`：按业务领域组织的独立功能模块，包括 `autosave/`（防抖与单笔记串行写入协调器）、`backup/`（JSON 备份恢复面板）、`editor/`（Milkdown Crepe 编辑器集成、中文词条、精选语言与链接安全校验）、`tree/`（二级文件树、搜索、弹窗与回收站面板）。
+- `src/repositories/`：本地数据持久化边界。所有对 `chrome.storage` / `browser.storage` 的读写必须通过本层封装（`storageClient`、`folderRepository`、`noteRepository`、`workspacePrefsRepository`、`backupRepository` 等），禁止在 UI 组件中散落原始存储调用。
+- `src/schemas/`：Zod v4 数据契约与运行时校验（如 `src/schemas/notes.ts`），作为持久化实体与备份信封的单一类型来源。
+- `src/services/`：跨入口通信与浏览器能力桥接（如 `runtimeBridge.ts` 的运行时类型守卫、`workspaceImportSync.ts` 的 Options 与 Side Panel 跨页面导入一致性协调）。
+- `src/stores/`：Zustand v5 前端状态管理（如 `workspaceStore.ts`），统一托管活跃数据、草稿缓存、搜索过滤、保存状态与自动保存调度。
+- `src/styles/`：全局 CSS reset / CSS 变量与 Ant Design `ThemeConfig` 配置。
 - `src/types/`：纯 TypeScript 类型与协议定义。
-- 未来按需引入（严禁预先创建空目录与空文件）：`src/features/`、`src/hooks/`、`src/stores/`、`src/schemas/`、`src/utils/`。
+- `src/utils/`：无副作用或纯浏览器文件/剪贴板辅助工具（如 `exportFile.ts` 的 `.md` / `.json` 本地下载与文件名安全化、`clipboard.ts` 的纯 Markdown 剪贴板写入与异常封装）。
+- 未来按需引入（严禁预先创建空目录与空文件）：`src/hooks/`。
 
 ## 2. 代码风格与命名规范
 
 - **TypeScript 严格模式**：保持 `strict: true`、`noUncheckedIndexedAccess: true`、`noUnusedLocals: true`、`noUnusedParameters: true`。禁止使用 `any` 绕过类型检查。
 - **命名约定**：
-  - React 组件与对应 CSS Module：`PascalCase`（如 `StorageProbeCard.tsx`、`StorageProbeCard.module.css`）。
-  - 工具、仓储、服务、类型文件：`camelCase`（如 `storageClient.ts`、`runtimeBridge.ts`）。
+  - React 组件与对应 CSS Module：`PascalCase`（如 `MarkdownEditor.tsx`、`MarkdownEditor.module.css`、`BackupPanel.tsx`）。
+  - 工具、仓储、服务、Store、Schema、类型文件：`camelCase`（如 `storageClient.ts`、`workspaceStore.ts`、`notes.ts`、`linkSecurity.ts`）。
   - WXT 入口目录遵循 WXT 官方约定（`background.ts`、`sidepanel/`、`options/`）。
 - **UI、语言与响应式基础规范**：
   - 使用 Ant Design v6 默认主题算法（`theme.defaultAlgorithm`，不默认启用过度紧凑的 `compactAlgorithm`），统一配置于 `src/styles/theme.ts`，同时作用于 Side Panel 与 Options。
-  - **统一字号与控件尺寸**：正文字体默认 `14px`、辅助文字默认 `13px`、卡片标题 `15–16px`、页面标题 `18px`，按钮与输入框默认高度 `32px`。Theme Token 与 CSS Variables / CSS Modules 保持同步，避免在局部样式中重复设置过小字号。
-  - **默认简体中文界面**：所有用户可见界面默认使用简体中文，入口 HTML 声明 `lang="zh-CN"`，`ConfigProvider` 配置 `antd/locale/zh_CN`；保留 `SideMemo` 品牌名称及必要的英文技术标识（如 `Phase 1`、`Manifest V3`、`Service Worker`、`sidePanel`、`storage` 等）。Phase 1 不引入国际化框架与多语言切换设置。
-  - **响应式布局基础**：使用原生 CSS Grid、Flexbox 与 Media Queries 实现实时宽度适配，不引入额外响应式框架。初始断点为 `320–479px`（窄屏）、`480–767px`（常规）、`768px` 及以上（宽屏）。Side Panel 主内容区域不设 `max-width: 720px` 限制，宽屏下自动扩展并支持多列布局；Options 独立页面保留合理内容最大宽度（`840px`）。
+  - **统一字号与控件尺寸**：UI 正文字体默认 `14px`、编辑器正文字体 `15–16px`（当前通过 `--crepe-base-font-size: 15px` 与行高 `1.7` 控制阅读写作舒适度）、辅助文字默认 `13px`、卡片标题 `15–16px`、页面标题 `18px`，按钮与输入框默认高度 `32px`。Theme Token 与 CSS Variables / CSS Modules 保持同步，避免在局部样式中重复设置过小字号。
+  - **默认简体中文界面**：所有用户可见界面默认使用简体中文，入口 HTML 声明 `lang="zh-CN"`，`ConfigProvider` 配置 `antd/locale/zh_CN`，编辑器悬浮工具栏与代码块提示统一提供中文本地化词条（`ZH_CN_CREPE_LOCALE`）；保留 `SideMemo` 品牌名称及必要的英文技术标识（如 `Manifest V3`、`Service Worker`、`Markdown`、`JSON`、`sidePanel`、`storage` 等）。当前阶段不引入国际化框架与多语言切换设置。
+  - **高频操作一级入口、图标化工具栏与 Tooltip 规范**：
+    - Side Panel 高频工具栏与行级快捷操作（设置、返回、更多、新建笔记、新建目录、回收站、目录快捷新建、笔记一键复制）采用无文字图标按钮，统一配备 Ant Design `Tooltip`、`aria-label` 与明确的 `:focus-visible` 键盘焦点反馈。
+    - 图标视觉尺寸统一控制在 `16–18px`，交互点击热区保持 `28–32px`（顶栏与工具栏图标 `32×32px`，紧凑文件树行内图标 `28×28px`）。
+    - 主要高频操作必须一级直接可见（目录行右侧直接提供快捷新建笔记图标、笔记行/搜索结果右侧及编辑器顶部直接提供一键复制图标，且树/搜索复制不切换当前编辑笔记），低频操作（重命名、移动、置顶、源码切换、导出、删除）收口至“更多”菜单。
+    - 文件夹与根目录笔记以统一紧凑文件树组织，不堆砌大面积文字工具按钮与冗余分组标题；删除确认、覆盖导入确认、异常重试等关键风险或恢复动作必须保留明确中文文字按钮。
+  - **响应式布局与 CSS 断点切换**：使用原生 CSS Grid、Flexbox 与 Media Queries 实现实时宽度适配，不引入额外响应式框架。断点为 `320–479px`（窄屏）、`480–767px`（常规）、`768px` 及以上（宽屏）。窄屏/常规编辑态（`< 768px`）将返回、目录信息、复制与更多操作合并至单行紧凑导航栏（隐藏外层顶栏），避免双层顶栏挤占写作空间；Side Panel 主内容区域不设 `max-width: 720px` 限制，宽屏下自动扩展为左右双栏工作区；Options 独立页面保留合理内容最大宽度（`840px`）。**严禁因视口跨越 `768px` 断点而条件卸载并重建编辑器子树**——文件树与编辑器必须保持稳定 DOM 挂载结构，仅通过 CSS 媒体查询与状态属性（如 `data-mobile-pane`）控制显隐与分栏排布，确保拖拽调整侧边栏宽度时编辑器实例不重建、草稿不丢失。
   - 局部样式一律使用 CSS Modules，不引入全局样式污染，确保任意 320px–1600px 宽度下不出现横向溢出。
 - **格式化与静态检查**：提交前必须确保 `pnpm lint`、`pnpm format:check`、`pnpm typecheck` 全部通过。
 
@@ -40,29 +49,37 @@ SideMemo 采用单仓库、按职责分层的 WXT + React + TypeScript 架构，
   - 所有事件监听器（`onInstalled`、`onMessage` 等）必须在 `defineBackground(() => { ... })` 顶层同步注册。
   - 异步 `onMessage` 处理必须返回 `true` 并在回调中调用 `sendResponse`。
   - 假设 Service Worker 随时会被 Chrome 休眠或终止，任何状态都必须持久化到 Chrome Storage。
-- **零远程代码与零遥测**：严禁加载外部脚本、严禁内置分析/埋点上报、严禁发起未经用户明确触发的外部网络请求。
+- **零远程代码与零遥测**：严禁加载外部脚本、外部字体或 CDN 资源，严禁内置分析/埋点上报，严禁发起未经用户明确触发的外部网络请求。
 
 ## 4. 最小权限原则
 
-- Phase 1 仅允许声明 `sidePanel` 与 `storage` 两项权限。
+- Phase 1 与 Phase 2A 均严格仅允许声明 `sidePanel` 与 `storage` 两项权限。
 - 禁止声明 `tabs`、`scripting`、`contextMenus`、`<all_urls>` 或多余的 `host_permissions`。
-- 任何后续阶段若确需新增 Manifest 权限，**必须先在设计说明/PR 中阐明业务必要性、影响范围与是否可使用 `optional_permissions`，获得人工确认后方可添加**。
+- 任何后续阶段（如 Phase 2B 可选云同步或 Phase 4 网页收藏）若确需新增 Manifest 权限，**必须先在设计说明/PR 中阐明业务必要性、影响范围与是否可使用 `optional_permissions`，获得人工确认后方可添加**。
 
 ## 5. 本地数据安全原则
 
-- **本地优先（Local-first）**：用户数据默认仅存储在本机浏览器存储中。
-- **命名空间隔离**：不同模块和测试数据必须使用明确前缀（例如 Phase 1 验证数据限定在 `sidememo:phase1:probe:`），清理逻辑只能删除自身命名空间，绝不能调用无过滤的 `storage.local.clear()` 误删用户数据。
-- **防御性读取**：从持久化存储读取的数据必须做运行时结构校验（Phase 1 使用类型守卫，Phase 2 引入 Zod Schema），避免损坏数据导致 UI 崩溃。
+- **本地优先（Local-first）**：用户数据默认仅存储在本机浏览器存储中，完全支持离线使用。
+- **命名空间隔离与前缀白名单**：
+  - 正式业务命名空间统一位于 `sidememo:v1:` 下并按实体独立分键：`sidememo:v1:folders:<uuid>`、`sidememo:v1:notes:<uuid>`、`sidememo:v1:meta:schema`、`sidememo:v1:prefs:workspace`。
+  - Phase 1 诊断探针隔离在 `sidememo:phase1:probe:`，与业务数据物理隔离。
+  - 所有清理逻辑必须通过 `StorageClient.clearByPrefix` 的严格前缀白名单执行，绝不能调用无过滤的 `storage.local.clear()` 误删用户数据。
+- **防御性读取与严格 Schema 校验**：所有业务实体与导入备份均使用 Zod v4（`src/schemas/notes.ts`）做运行时结构校验（含严格禁止文件夹 `parentId` 嵌套）；读取单条损坏记录时记录告警并安全跳过，避免破坏整个工作区渲染。
+- **语法保真与仅脏保存**：编辑器以纯 Markdown 文本作为唯一持久化源并开启 `preserveSource: true`；仅在用户实际修改产生 dirty 状态时触发防抖与串行落盘，单纯浏览或切换笔记绝不无意义回写覆盖原始内容与修订号。
+- **覆盖导入持久化恢复快照与回滚边界**：`backupRepository.importBackup` 执行覆盖导入（`replace`）时**严禁先清空原数据再写入新数据**；必须先将当前受管目录/笔记持久化写入恢复快照（`sidememo:v1:meta:replace-recovery`，快照创建失败时禁止执行覆盖导入），再先写新记录、再清理过时旧键，并通过键序无关的深度一致性校验后才清理恢复快照。写入、清理或页面异常中断后支持通过持久化恢复快照自动/手动还原或导出原数据快照 JSON；自动回滚失败时严禁删除恢复快照。须如实声明 `chrome.storage.local` 无跨键 ACID 事务且默认配额约 10 MB 的底层限制，不得作出超出实际保障能力的“绝对零丢失”承诺，建议用户覆盖导入前先导出本地 JSON 备份。
+- **跨页面独占导入与统一写入隔离**：Options 执行导入或快照恢复时，必须通过 `workspaceImportSync.runExclusiveWorkspaceImport` 获取跨页面独占锁（`navigator.locks` + `sidememo:v1:meta:import-lock` 租约心跳），阻止多 Options 页面并发导入；通过 `BroadcastChannel` 与 `storage.onChanged` 等待**所有已打开的 Side Panel 实例**完成草稿刷盘与锁定（任一实例刷盘失败即中止导入）。导入期间在 `workspaceStore` 层通过 `WorkspaceWriteLockedError` 统一拦截所有数据写入，并真正将 Markdown WYSIWYG（`crepe.setReadonly(true)`）、源码模式与标题输入置为只读；严禁仅因固定 15 秒超时而提前解锁仍在运行中的导入任务；导入完成后须成功重新加载最新数据方可解锁，重载失败时保持只读锁定并提供显式“重新加载工作区”恢复操作，全程零新增 Manifest 权限。
+- **草稿保护与删除失败保底**：`workspaceStore` 在执行删除笔记、删除目录、快速切换、重命名、移动、置顶等操作前必须检查 `flushNote` / `flushActiveNote` 返回值；自动保存失败时抛出 `UnsavedDraftError` 阻止静默丢弃草稿，并要求用户通过明确文字确认弹窗选择保留或放弃修改。`deleteNote` / `deleteFolder` 必须在底层存储删除成功后才清理对应草稿与自动保存协调器状态，删除失败时须完整保留草稿与重试保存能力。
+- **安全外链白名单**：点击笔记内链接必须经过 `src/features/editor/linkSecurity.ts` 校验，仅允许 `http:`、`https:`、`mailto:` 协议并以 `noopener,noreferrer` 在新标签页打开，拦截 `javascript:`、`data:`、`vbscript:`、`file:` 等危险协议。
 
 ## 6. 测试要求
 
 - **单元测试（Vitest）**：
   - 位于 `tests/unit/`，使用 `WxtVitest()` 与 `fakeBrowser`（每次测试前执行 `fakeBrowser.reset()`）。
-  - 核心存储边界、数据逻辑与关键 UI 交互必须有单元测试覆盖。
+  - 核心存储边界、Schema 校验、自动保存协调器、状态管理、安全工具与关键 UI 交互必须有单元测试覆盖。
 - **E2E 测试（Playwright）**：
   - 位于 `tests/e2e/`，必须加载真实生产构建产物 `.output/chrome-mv3`，禁止用普通 Web 页面 mock 冒充扩展测试。
-  - 自动化测试需覆盖 Manifest 权限断言、Service Worker 注册、Side Panel 与 Options 页面渲染、响应式宽度检查以及存储持久化验证。
-- **诚实报告边界**：对于自动化环境无法覆盖的 Chrome 浏览器原生交互（如点击 Chrome 原生工具栏图标打开系统级侧边栏容器），必须标记为 `BLOCKED` 并提供清晰的人工验收步骤，**严禁伪造 PASS**。
+  - 自动化测试需覆盖 Manifest 权限断言、Service Worker 注册、二级文件树与编辑器核心流程、自动保存与跨重载/SW 重启持久化、备份导出导入、响应式宽度与连续拖拽缩放检查、零外部网络请求审计。
+- **诚实报告边界**：对于自动化环境无法覆盖的真实桌面浏览器或操作系统原生交互（如点击 Chrome 原生工具栏图标打开系统级侧边栏容器、真实操作系统物理中文输入法候选窗与打字手感），必须如实标记为 `BLOCKED` 或 `待人工验收` 并提供清晰的人工验收步骤，**严禁伪造 PASS**。
 
 ## 7. Git 与 PR 工作规范
 
