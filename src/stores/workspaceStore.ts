@@ -5,6 +5,7 @@ import {
   type NoteDraftSnapshot,
   type SaveStatus,
 } from '@/features/autosave/autosaveCoordinator';
+import { cloudBackupCoordinator } from '@/features/cloudBackup/cloudBackupCoordinator';
 import {
   folderRepository,
   type FolderDeleteNoteAction,
@@ -86,6 +87,7 @@ export interface WorkspaceStoreDependencies {
   importLockCheckIntervalMs?: number;
   readImportLock?: () => Promise<WorkspaceImportLockRecord | null>;
   readSyncMarker?: () => Promise<ImportSyncMarker | null>;
+  onLocalDataMutated?: () => Promise<void> | void;
 }
 
 export interface WorkspaceState {
@@ -309,6 +311,16 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
     deps?.importLockCheckIntervalMs ?? DEFAULT_IMPORT_LOCK_CHECK_INTERVAL_MS;
   const readImportLock = deps?.readImportLock ?? readWorkspaceImportLock;
   const readSyncMarker = deps?.readSyncMarker ?? readImportSyncMarker;
+  const notifyLocalDataMutated = () => {
+    try {
+      const result = deps?.onLocalDataMutated
+        ? deps.onLocalDataMutated()
+        : cloudBackupCoordinator.notifyLocalDataChanged();
+      void Promise.resolve(result).catch(() => undefined);
+    } catch {
+      // Never allow cloud backup notification errors to affect local workspace operations.
+    }
+  };
 
   let coordinator: AutosaveCoordinator | null = null;
   let importLockMonitorTimer: ReturnType<typeof setInterval> | null = null;
@@ -325,11 +337,14 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
   const store = create<WorkspaceState>((set, get) => {
     coordinator = createAutosaveCoordinator({
       debounceMs: deps?.autosaveDebounceMs,
-      persistNote: (noteId, snapshot) =>
-        noteRepo.updateContent(noteId, {
+      persistNote: async (noteId, snapshot) => {
+        const saved = await noteRepo.updateContent(noteId, {
           title: snapshot.title,
           content: snapshot.content,
-        }),
+        });
+        notifyLocalDataMutated();
+        return saved;
+      },
       onStatusChange: (event) => {
         set((state) => {
           const nextSaveStatus = {
@@ -534,6 +549,7 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
         });
 
         await prefsRepo.setExpandedFolderIds(nextExpanded);
+        notifyLocalDataMutated();
         return created;
       },
 
@@ -546,6 +562,7 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
             .sort(compareFolders),
           error: null,
         }));
+        notifyLocalDataMutated();
         return updated;
       },
 
@@ -615,6 +632,7 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
           expandedFolderIds: nextExpanded,
           lastActiveNoteId: nextActiveNoteId,
         });
+        notifyLocalDataMutated();
       },
 
       async toggleFolderExpanded(id: string): Promise<void> {
@@ -675,6 +693,7 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
           lastActiveNoteId: created.id,
         });
 
+        notifyLocalDataMutated();
         return created;
       },
 
@@ -786,6 +805,7 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
           };
         });
 
+        notifyLocalDataMutated();
         return updated;
       },
 
@@ -844,6 +864,7 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
           await prefsRepo.setExpandedFolderIds(nextExpanded);
         }
 
+        notifyLocalDataMutated();
         return updated;
       },
 
@@ -867,6 +888,7 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
           notes: state.notes.map((note) => (note.id === id ? updated : note)).sort(compareNotes),
           error: null,
         }));
+        notifyLocalDataMutated();
         return updated;
       },
 
@@ -907,6 +929,7 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
         if (isDeletingActive) {
           await prefsRepo.setLastActiveNoteId(nextActiveNoteId);
         }
+        notifyLocalDataMutated();
       },
 
       async restoreNote(id: string): Promise<Note> {
@@ -931,6 +954,7 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
           await prefsRepo.setLastActiveNoteId(nextActiveNoteId);
         }
 
+        notifyLocalDataMutated();
         return restored;
       },
 
@@ -939,6 +963,7 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
         await noteRepo.hardDelete(id);
         const trashedNotes = await noteRepo.list({ onlyDeleted: true });
         set({ trashedNotes, error: null });
+        notifyLocalDataMutated();
       },
 
       async emptyTrash(): Promise<void> {
@@ -946,6 +971,7 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
         await noteRepo.emptyTrash();
         const trashedNotes = await noteRepo.list({ onlyDeleted: true });
         set({ trashedNotes, error: null });
+        notifyLocalDataMutated();
       },
 
       async prepareExternalImport(importId: string): Promise<WorkspaceImportPrepareResponse> {

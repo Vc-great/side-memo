@@ -1,4 +1,5 @@
 import {
+  CloudOutlined,
   DatabaseOutlined,
   InfoCircleOutlined,
   ReloadOutlined,
@@ -9,6 +10,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { browser } from 'wxt/browser';
 import { BrandMark } from '@/components/BrandMark';
 import { BackupPanel } from '@/features/backup/BackupPanel';
+import { CloudBackupCard } from '@/features/cloudBackup/CloudBackupCard';
+import {
+  cloudBackupCoordinator,
+  type CloudBackupDiagnostics,
+} from '@/features/cloudBackup/cloudBackupCoordinator';
 import { folderRepository } from '@/repositories/folderRepository';
 import { noteRepository } from '@/repositories/noteRepository';
 import { NOTES_STORAGE_NAMESPACE } from '@/repositories/notesStorageKeys';
@@ -29,11 +35,15 @@ interface NotesDiagnostics {
 function readExtensionMetadata() {
   try {
     const manifest = browser.runtime.getManifest();
+    const manifestRecord = manifest as unknown as {
+      optional_permissions?: string[];
+    };
     return {
       name: manifest.name,
       version: manifest.version,
       manifestVersion: manifest.manifest_version,
       permissions: manifest.permissions ?? [],
+      optionalPermissions: manifestRecord.optional_permissions ?? [],
     };
   } catch {
     return {
@@ -41,7 +51,19 @@ function readExtensionMetadata() {
       version: '0.1.0',
       manifestVersion: 3,
       permissions: ['sidePanel', 'storage'],
+      optionalPermissions: ['identity'],
     };
+  }
+}
+
+function formatConnectionDiagLabel(status: CloudBackupDiagnostics['connectionStatus']): string {
+  switch (status) {
+    case 'connected':
+      return '已连接';
+    case 'reauth_required':
+      return '待重新连接';
+    default:
+      return '未连接';
   }
 }
 
@@ -49,12 +71,14 @@ async function fetchDiagnosticsSnapshot(): Promise<{
   notesDiagnostics: NotesDiagnostics | null;
   probeRecord: StorageProbeRecord | null;
   probeKeyCount: number | null;
+  cloudDiagnostics: CloudBackupDiagnostics | null;
   errorMessage: string | null;
 }> {
   const errors: string[] = [];
   let notesDiagnostics: NotesDiagnostics | null = null;
   let probeRecord: StorageProbeRecord | null = null;
   let probeKeyCount: number | null = null;
+  let cloudDiagnostics: CloudBackupDiagnostics | null = null;
 
   try {
     const [activeFolders, activeNotes, trashedNotes] = await Promise.all([
@@ -82,10 +106,17 @@ async function fetchDiagnosticsSnapshot(): Promise<{
     errors.push(error instanceof Error ? error.message : String(error));
   }
 
+  try {
+    cloudDiagnostics = await cloudBackupCoordinator.getDiagnostics();
+  } catch {
+    // Cloud diagnostics is supplementary and must not fail local diagnostics rendering
+  }
+
   return {
     notesDiagnostics,
     probeRecord,
     probeKeyCount,
+    cloudDiagnostics,
     errorMessage: errors.length > 0 ? errors.join('；') : null,
   };
 }
@@ -98,6 +129,7 @@ export default function App() {
   });
   const [probeRecord, setProbeRecord] = useState<StorageProbeRecord | null>(null);
   const [probeKeyCount, setProbeKeyCount] = useState(0);
+  const [cloudDiagnostics, setCloudDiagnostics] = useState<CloudBackupDiagnostics | null>(null);
   const [probeError, setProbeError] = useState<string | null>(null);
   const [loadingDiagnostics, setLoadingDiagnostics] = useState(false);
 
@@ -114,6 +146,9 @@ export default function App() {
       if (snapshot.probeKeyCount !== null) {
         setProbeRecord(snapshot.probeRecord);
         setProbeKeyCount(snapshot.probeKeyCount);
+      }
+      if (snapshot.cloudDiagnostics !== null) {
+        setCloudDiagnostics(snapshot.cloudDiagnostics);
       }
       setProbeError(snapshot.errorMessage);
     } catch (error: unknown) {
@@ -135,6 +170,9 @@ export default function App() {
       if (snapshot.probeKeyCount !== null) {
         setProbeRecord(snapshot.probeRecord);
         setProbeKeyCount(snapshot.probeKeyCount);
+      }
+      if (snapshot.cloudDiagnostics !== null) {
+        setCloudDiagnostics(snapshot.cloudDiagnostics);
       }
       setProbeError(snapshot.errorMessage);
     });
@@ -158,12 +196,24 @@ export default function App() {
                 className={styles.subtitle}
                 data-testid="options-subtitle"
               >
-                本地数据管理、备份恢复与存储诊断
+                云端备份、本地数据管理与存储诊断
               </Typography.Text>
             </div>
           </div>
           <Tag color="blue">v{metadata.version}</Tag>
         </header>
+
+        <Card
+          title={
+            <Space size={6}>
+              <CloudOutlined />
+              <span>云端备份</span>
+            </Space>
+          }
+          data-testid="options-cloud-backup-card"
+        >
+          <CloudBackupCard onDataChanged={() => void refreshDiagnostics()} />
+        </Card>
 
         <Card
           title={
@@ -208,9 +258,19 @@ export default function App() {
                 ))}
               </div>
             </Descriptions.Item>
+            <Descriptions.Item label="按需可选权限">
+              <div className={styles.tags} data-testid="options-optional-permissions">
+                {metadata.optionalPermissions.map((permission) => (
+                  <Tag key={`opt-${permission}`} color="default">
+                    {permission}
+                  </Tag>
+                ))}
+              </div>
+            </Descriptions.Item>
             <Descriptions.Item label="本地隐私声明">
-              采用本地优先（Local-first）存储模式，所有目录与笔记仅保留在本机 Chrome Storage
-              中；零远程代码、零遥测上报、零未经触发的外部网络请求。
+              采用本地优先（Local-first）存储模式，所有目录与笔记默认保存在本机 Chrome Storage
+              中；零远程代码、零遥测上报。仅当你主动连接 Dropbox 时，扩展才会向 Dropbox 官方 API
+              发起备份与恢复请求。
             </Descriptions.Item>
           </Descriptions>
         </Card>
@@ -235,7 +295,7 @@ export default function App() {
           data-testid="options-diagnostics-card"
         >
           <div className={styles.diagnosticsNote}>
-            仅用于核验本地存储结构与只读状态排障，不影响日常笔记编辑与目录组织。
+            仅用于核验本地存储结构与脱敏只读状态排障，不展示任何访问令牌或敏感凭据，不影响日常笔记编辑。
           </div>
 
           <Descriptions
@@ -262,6 +322,34 @@ export default function App() {
                 活跃目录 {notesDiagnostics.activeFolders} · 活跃笔记 {notesDiagnostics.activeNotes}{' '}
                 · 回收站笔记 {notesDiagnostics.trashedNotes}
               </span>
+            </Descriptions.Item>
+            <Descriptions.Item label="云端备份诊断">
+              <span data-testid="options-cloud-diag-summary">
+                {cloudDiagnostics
+                  ? `Dropbox（App Folder）· ${formatConnectionDiagLabel(cloudDiagnostics.connectionStatus)} · ${
+                      cloudDiagnostics.configured
+                        ? `应用已配置（${cloudDiagnostics.buildChannel === 'development' ? '开发构建' : '正式构建'}）`
+                        : '未配置应用标识'
+                    }${cloudDiagnostics.pendingChanges ? ' · 存在待备份修改' : ''}${
+                      cloudDiagnostics.issueKind ? ` · 异常分类：${cloudDiagnostics.issueKind}` : ''
+                    }`
+                  : '正在读取云端备份诊断状态…'}
+              </span>
+            </Descriptions.Item>
+            <Descriptions.Item label="云端文件与设备">
+              <Typography.Text code className={styles.mono} data-testid="options-cloud-diag-meta">
+                {cloudDiagnostics
+                  ? `${cloudDiagnostics.filePath}${
+                      cloudDiagnostics.deviceIdMasked
+                        ? ` | device:${cloudDiagnostics.deviceIdMasked}`
+                        : ''
+                    }${
+                      cloudDiagnostics.remoteRevPrefix
+                        ? ` | rev:${cloudDiagnostics.remoteRevPrefix}`
+                        : ' | rev:none'
+                    }`
+                  : '/sidememo-backup-v1.json'}
+              </Typography.Text>
             </Descriptions.Item>
             <Descriptions.Item label="探针命名空间">
               <Typography.Text code className={styles.mono}>

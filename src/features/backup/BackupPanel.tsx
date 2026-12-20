@@ -1,6 +1,7 @@
 import { DownloadOutlined, UploadOutlined } from '@ant-design/icons';
 import { Alert, Button, Descriptions, Modal, Radio, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { cloudBackupCoordinator } from '@/features/cloudBackup/cloudBackupCoordinator';
 import {
   backupRepository,
   BackupValidationError,
@@ -318,6 +319,7 @@ export function BackupPanel({
         title: `${modeLabel}已完成`,
         description: `${detailParts.join('；')}。`,
       });
+      void cloudBackupCoordinator.notifyLocalDataChanged();
       onDataChanged?.();
     } catch (error: unknown) {
       setPendingImport(null);
@@ -363,6 +365,7 @@ export function BackupPanel({
         title: '已从恢复快照还原原数据',
         description: `已还原 ${restored.restoredFolders} 个目录、${restored.restoredNotes} 篇笔记，并清理 ${restored.removedExtraKeys} 条残留导入记录。`,
       });
+      void cloudBackupCoordinator.notifyLocalDataChanged();
       onDataChanged?.();
     } catch (error: unknown) {
       await loadStats();
