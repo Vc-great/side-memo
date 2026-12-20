@@ -1,5 +1,7 @@
 import { defineConfig } from 'wxt';
 
+const devExtensionPublicKey = process.env.WXT_EXTENSION_PUBLIC_KEY?.trim();
+
 // See https://wxt.dev/api/config.html
 export default defineConfig({
   srcDir: 'src',
@@ -12,6 +14,8 @@ export default defineConfig({
       default_title: '打开 SideMemo',
     },
     permissions: ['sidePanel', 'storage'],
+    optional_permissions: ['identity'],
+    ...(devExtensionPublicKey ? { key: devExtensionPublicKey } : {}),
     icons: {
       16: 'icon/16.png',
       32: 'icon/32.png',
