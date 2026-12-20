@@ -7,6 +7,11 @@ import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { BackupPanel } from '@/features/backup/BackupPanel';
 import { folderRepository } from '@/repositories/folderRepository';
 import { noteRepository } from '@/repositories/noteRepository';
+import {
+  buildNoteStorageKey,
+  NOTES_KEY_PREFIX,
+  REPLACE_RECOVERY_KEY,
+} from '@/repositories/notesStorageKeys';
 import { storageProbeRepository } from '@/repositories/storageProbeRepository';
 import { SCHEMA_VERSION, type BackupPayload } from '@/schemas/notes';
 import { subscribeWorkspaceImportSync } from '@/services/workspaceImportSync';
@@ -427,5 +432,80 @@ describe('BackupPanel', () => {
       unsubscribe();
       store.getState().reset();
     }
+  });
+
+  it('R10: surfaces interrupted replace recovery banner and restores original notes cleanly', async () => {
+    const user = userEvent.setup();
+    const originalNote = await noteRepository.create({
+      title: '中断前的原始笔记',
+      content: '恢复后必须完整回来',
+    });
+    const leftoverId = crypto.randomUUID();
+    const now = '2026-12-20T09:30:00.000Z';
+
+    await fakeBrowser.storage.local.set({
+      [REPLACE_RECOVERY_KEY]: {
+        importId: 'interrupted-replace-ui',
+        schemaVersion: SCHEMA_VERSION,
+        phase: 'rollback-failed',
+        createdAt: now,
+        updatedAt: now,
+        previousEntries: {
+          [buildNoteStorageKey(originalNote.id)]: originalNote,
+        },
+        newlyAddedKeys: [`${NOTES_KEY_PREFIX}${leftoverId}`],
+        expectedTargetKeys: [`${NOTES_KEY_PREFIX}${leftoverId}`],
+        lastError: 'Simulated disk busy during rollback',
+      },
+      [`${NOTES_KEY_PREFIX}${leftoverId}`]: {
+        id: leftoverId,
+        folderId: null,
+        title: '残留导入笔记',
+        content: '应被恢复清除',
+        pinned: false,
+        createdAt: now,
+        updatedAt: now,
+        revision: 1,
+        deletedAt: null,
+      },
+      [buildNoteStorageKey(originalNote.id)]: {
+        ...originalNote,
+        title: '被覆盖一半的标题',
+      },
+    });
+
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:recovery-export');
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+    renderBackupPanel();
+
+    const recoveryAlert = await screen.findByTestId('backup-recovery-alert');
+    expect(recoveryAlert).toHaveTextContent('覆盖导入自动回滚未完全成功');
+    expect(recoveryAlert).toHaveTextContent('Simulated disk busy during rollback');
+
+    // First verify user can export recovery snapshot as JSON.
+    await user.click(screen.getByTestId('backup-export-recovery-btn'));
+    expect(await screen.findByTestId('backup-success-alert')).toHaveTextContent(
+      '已导出原数据恢复快照',
+    );
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    expect(revokeSpy).toHaveBeenCalledWith('blob:recovery-export');
+
+    // Then click restore to recover original notes and clear the banner.
+    await user.click(screen.getByTestId('backup-recover-snapshot-btn'));
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('backup-recovery-alert')).not.toBeInTheDocument();
+      expect(screen.getByTestId('backup-success-alert')).toHaveTextContent(
+        '已从恢复快照还原原数据',
+      );
+      expect(screen.getByTestId('backup-stat-notes')).toHaveTextContent('1');
+    });
+
+    const notes = await noteRepository.list();
+    expect(notes).toHaveLength(1);
+    expect(notes[0]?.title).toBe('中断前的原始笔记');
+    expect(notes[0]?.content).toBe('恢复后必须完整回来');
   });
 });

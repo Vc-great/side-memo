@@ -7,6 +7,8 @@ import {
   type BackupImportMode,
   type BackupPreview,
   type BackupRepository,
+  type ReplaceImportRecoverySummary,
+  type ReplaceRecoveryPhase,
 } from '@/repositories/backupRepository';
 import { folderRepository, type FolderRepository } from '@/repositories/folderRepository';
 import { noteRepository, type NoteRepository } from '@/repositories/noteRepository';
@@ -80,6 +82,17 @@ function formatExportedAt(isoString: string): string {
   }).format(date);
 }
 
+function formatRecoveryPhaseLabel(phase: ReplaceRecoveryPhase): string {
+  switch (phase) {
+    case 'writing':
+      return '写入新数据阶段中断';
+    case 'cleaning':
+      return '清理旧数据阶段中断';
+    case 'rollback-failed':
+      return '自动回滚未完全成功';
+  }
+}
+
 export function BackupPanel({
   onDataChanged,
   backupRepo = backupRepository,
@@ -95,6 +108,9 @@ export function BackupPanel({
   const [loadingStats, setLoadingStats] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [recovering, setRecovering] = useState(false);
+  const [pendingRecovery, setPendingRecovery] = useState<ReplaceImportRecoverySummary | null>(null);
+  const [confirmDismissRecoveryOpen, setConfirmDismissRecoveryOpen] = useState(false);
   const [pendingImport, setPendingImport] = useState<PendingImportState | null>(null);
   const [importMode, setImportMode] = useState<BackupImportMode>('merge');
   const [errorState, setErrorState] = useState<BackupErrorState | null>(null);
@@ -103,16 +119,18 @@ export function BackupPanel({
   const loadStats = useCallback(async () => {
     setLoadingStats(true);
     try {
-      const [activeFolders, activeNotes, trashedNotes] = await Promise.all([
+      const [activeFolders, activeNotes, trashedNotes, recoverySummary] = await Promise.all([
         folderRepo.list(),
         noteRepo.list(),
         noteRepo.list({ onlyDeleted: true }),
+        backupRepo.getPendingReplaceRecovery(),
       ]);
       setStats({
         activeFolderCount: activeFolders.length,
         activeNoteCount: activeNotes.length,
         trashedNoteCount: trashedNotes.length,
       });
+      setPendingRecovery(recoverySummary);
     } catch (error: unknown) {
       setErrorState({
         title: '读取本地数据统计失败',
@@ -121,18 +139,24 @@ export function BackupPanel({
     } finally {
       setLoadingStats(false);
     }
-  }, [folderRepo, noteRepo]);
+  }, [backupRepo, folderRepo, noteRepo]);
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([folderRepo.list(), noteRepo.list(), noteRepo.list({ onlyDeleted: true })])
-      .then(([activeFolders, activeNotes, trashedNotes]) => {
+    Promise.all([
+      folderRepo.list(),
+      noteRepo.list(),
+      noteRepo.list({ onlyDeleted: true }),
+      backupRepo.getPendingReplaceRecovery(),
+    ])
+      .then(([activeFolders, activeNotes, trashedNotes, recoverySummary]) => {
         if (!cancelled) {
           setStats({
             activeFolderCount: activeFolders.length,
             activeNoteCount: activeNotes.length,
             trashedNoteCount: trashedNotes.length,
           });
+          setPendingRecovery(recoverySummary);
         }
       })
       .catch((error: unknown) => {
@@ -152,7 +176,7 @@ export function BackupPanel({
     return () => {
       cancelled = true;
     };
-  }, [folderRepo, noteRepo]);
+  }, [backupRepo, folderRepo, noteRepo]);
 
   const handleExport = async () => {
     setExporting(true);
@@ -249,7 +273,9 @@ export function BackupPanel({
       }
       preparedOpenWorkspace = prepareResult.hadOpenWorkspace;
 
-      const result = await backupRepo.importBackup(pendingImport.preview.payload, importMode);
+      const result = await backupRepo.importBackup(pendingImport.preview.payload, importMode, {
+        importId,
+      });
       await notifyWorkspaceImportCompleted(importId, importMode);
       preparedOpenWorkspace = false;
 
@@ -280,12 +306,102 @@ export function BackupPanel({
         await notifyWorkspaceImportAborted(importId);
       }
       setPendingImport(null);
+      await loadStats();
       setErrorState({
         title: '导入备份失败',
         description: error instanceof Error ? error.message : String(error),
       });
     } finally {
       setImporting(false);
+    }
+  };
+
+  const handleRecoverInterruptedReplace = async () => {
+    if (recovering || importing) {
+      return;
+    }
+    setRecovering(true);
+    setErrorState(null);
+    setSuccessState(null);
+    const recoveryImportId = crypto.randomUUID();
+    let preparedOpenWorkspace = false;
+
+    try {
+      const prepareResult = await prepareOpenWorkspacesForImport(recoveryImportId, 'replace');
+      if (!prepareResult.ok) {
+        setErrorState({
+          title: '恢复已暂停，未修改本地数据',
+          description:
+            prepareResult.error ??
+            '侧边栏存在未保存的草稿且自动保存失败，请先在侧边栏处理后再恢复快照。',
+        });
+        return;
+      }
+      preparedOpenWorkspace = prepareResult.hadOpenWorkspace;
+
+      const restored = await backupRepo.recoverInterruptedReplaceImport();
+      await notifyWorkspaceImportCompleted(recoveryImportId, 'replace');
+      preparedOpenWorkspace = false;
+
+      await loadStats();
+      setSuccessState({
+        title: '已从恢复快照还原原数据',
+        description: `已还原 ${restored.restoredFolders} 个目录、${restored.restoredNotes} 篇笔记，并清理 ${restored.removedExtraKeys} 条残留导入记录。`,
+      });
+      onDataChanged?.();
+    } catch (error: unknown) {
+      if (preparedOpenWorkspace) {
+        await notifyWorkspaceImportAborted(recoveryImportId);
+      }
+      await loadStats();
+      setErrorState({
+        title: '从恢复快照还原失败',
+        description: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      setRecovering(false);
+    }
+  };
+
+  const handleExportRecoverySnapshot = async () => {
+    setErrorState(null);
+    try {
+      const snapshotPayload = await backupRepo.exportPendingReplaceRecoveryBackup();
+      if (!snapshotPayload) {
+        setPendingRecovery(null);
+        setErrorState({
+          title: '未找到可导出的恢复快照',
+          description: '当前本地存储中不存在待恢复的覆盖导入快照。',
+        });
+        return;
+      }
+      const filename = exportBackupAsJson(snapshotPayload);
+      setSuccessState({
+        title: '已导出原数据恢复快照',
+        description: `已将覆盖导入前的原始数据保存为本地文件「${filename}」。`,
+      });
+    } catch (error: unknown) {
+      setErrorState({
+        title: '导出恢复快照失败',
+        description: error instanceof Error ? error.message : String(error),
+      });
+    }
+  };
+
+  const handleConfirmDismissRecovery = async () => {
+    try {
+      await backupRepo.dismissPendingReplaceRecovery();
+      setConfirmDismissRecoveryOpen(false);
+      await loadStats();
+      setSuccessState({
+        title: '已清除恢复快照记录',
+        description: '本地当前目录与笔记保持不变。',
+      });
+    } catch (error: unknown) {
+      setErrorState({
+        title: '清除恢复快照失败',
+        description: error instanceof Error ? error.message : String(error),
+      });
     }
   };
 
@@ -323,7 +439,7 @@ export function BackupPanel({
           type="primary"
           icon={<DownloadOutlined />}
           loading={exporting}
-          disabled={importing}
+          disabled={importing || recovering}
           onClick={() => void handleExport()}
           data-testid="backup-export-btn"
         >
@@ -332,7 +448,7 @@ export function BackupPanel({
 
         <Button
           icon={<UploadOutlined />}
-          disabled={exporting || importing}
+          disabled={exporting || importing || recovering}
           onClick={handlePickFile}
           data-testid="backup-import-btn"
         >
@@ -353,6 +469,59 @@ export function BackupPanel({
       <Typography.Text type="secondary" className={styles.helperText}>
         所有备份与恢复操作均在本地浏览器内完成，不经过任何外部服务器。导入前将展示数据预览并要求二次确认。
       </Typography.Text>
+
+      {pendingRecovery !== null && (
+        <Alert
+          type="error"
+          showIcon
+          title={
+            pendingRecovery.phase === 'rollback-failed'
+              ? '覆盖导入自动回滚未完全成功，原数据恢复快照仍已保留'
+              : '检测到上次覆盖导入异常中断，原数据恢复快照可用'
+          }
+          description={
+            <div className={styles.recoveryBody}>
+              <div>
+                状态：{formatRecoveryPhaseLabel(pendingRecovery.phase)}；快照时间：
+                {formatExportedAt(pendingRecovery.createdAt)}；包含 {pendingRecovery.folderCount}{' '}
+                个目录、{pendingRecovery.noteCount} 篇笔记。
+                {pendingRecovery.lastError ? ` 最近错误：${pendingRecovery.lastError}` : ''}
+              </div>
+              <div className={styles.recoveryActions}>
+                <Button
+                  type="primary"
+                  size="small"
+                  loading={recovering}
+                  disabled={importing}
+                  onClick={() => void handleRecoverInterruptedReplace()}
+                  data-testid="backup-recover-snapshot-btn"
+                >
+                  恢复覆盖导入前的数据
+                </Button>
+                <Button
+                  size="small"
+                  icon={<DownloadOutlined />}
+                  disabled={recovering || importing}
+                  onClick={() => void handleExportRecoverySnapshot()}
+                  data-testid="backup-export-recovery-btn"
+                >
+                  导出恢复快照（JSON）
+                </Button>
+                <Button
+                  size="small"
+                  danger
+                  disabled={recovering || importing}
+                  onClick={() => setConfirmDismissRecoveryOpen(true)}
+                  data-testid="backup-dismiss-recovery-btn"
+                >
+                  清除恢复记录
+                </Button>
+              </div>
+            </div>
+          }
+          data-testid="backup-recovery-alert"
+        />
+      )}
 
       {errorState && (
         <Alert
@@ -387,6 +556,23 @@ export function BackupPanel({
           description={successState.description}
           data-testid="backup-success-alert"
         />
+      )}
+
+      {confirmDismissRecoveryOpen && (
+        <Modal
+          open
+          destroyOnHidden
+          title="确认清除恢复快照记录"
+          okText="确认清除"
+          cancelText="取消"
+          okButtonProps={{ danger: true }}
+          onCancel={() => setConfirmDismissRecoveryOpen(false)}
+          onOk={() => void handleConfirmDismissRecovery()}
+        >
+          <p style={{ margin: 0 }}>
+            清除后将无法通过该快照自动还原上次覆盖导入前的数据，建议先点击“导出恢复快照（JSON）”留存副本。确定清除吗？
+          </p>
+        </Modal>
       )}
 
       {pendingImport !== null && (

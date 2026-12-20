@@ -115,6 +115,18 @@
   font-size: var(--sm-font-size-secondary);
 }
 
+.recoveryBody {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.recoveryActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 @media (min-width: 480px) {
   .statsGrid {
     grid-template-columns: repeat(4, minmax(0, 1fr));

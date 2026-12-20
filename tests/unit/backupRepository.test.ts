@@ -7,6 +7,11 @@ import {
 } from '@/repositories/backupRepository';
 import { createFolderRepository } from '@/repositories/folderRepository';
 import { createNoteRepository } from '@/repositories/noteRepository';
+import {
+  FOLDERS_KEY_PREFIX,
+  NOTES_KEY_PREFIX,
+  REPLACE_RECOVERY_KEY,
+} from '@/repositories/notesStorageKeys';
 import { createChromeLocalStorageClient } from '@/repositories/storageClient';
 import {
   createWorkspacePrefsRepository,
@@ -365,17 +370,29 @@ describe('backupRepository and workspacePrefsRepository', () => {
     expect(warnSpy).toHaveBeenCalled();
   });
 
-  it('R04: writes incoming data BEFORE removing obsolete keys during replace import', async () => {
+  it('R04/R10: persists recovery snapshot first, writes incoming data BEFORE removing obsolete keys, and cleans up snapshot last', async () => {
     const baseClient = createChromeLocalStorageClient();
     const operationLog: string[] = [];
     const trackedClient: StorageClient = {
       ...baseClient,
+      async set(key, value) {
+        if (key === REPLACE_RECOVERY_KEY) {
+          const phase = (value as { phase?: string }).phase ?? 'unknown';
+          operationLog.push(`set:recovery:${phase}`);
+        }
+        return baseClient.set(key, value);
+      },
       async setMany(entries) {
         operationLog.push('setMany');
         return baseClient.setMany(entries);
       },
       async remove(keys) {
-        operationLog.push('remove');
+        const keyList = Array.isArray(keys) ? keys : [keys];
+        if (keyList.length === 1 && keyList[0] === REPLACE_RECOVERY_KEY) {
+          operationLog.push('remove:recovery');
+        } else {
+          operationLog.push('remove:obsolete');
+        }
         return baseClient.remove(keys);
       },
       async clearByPrefix(prefix) {
@@ -419,7 +436,14 @@ describe('backupRepository and workspacePrefsRepository', () => {
     };
 
     await repo.importBackup(incomingPayload, 'replace');
-    expect(operationLog).toEqual(['setMany', 'remove']);
+    expect(operationLog).toEqual([
+      'set:recovery:writing',
+      'setMany',
+      'set:recovery:cleaning',
+      'remove:obsolete',
+      'remove:recovery',
+    ]);
+    await expect(repo.getPendingReplaceRecovery()).resolves.toBeNull();
   });
 
   it('R04 fault injection: preserves existing data intact when replace setMany fails due to quota exceeded', async () => {
@@ -431,11 +455,16 @@ describe('backupRepository and workspacePrefsRepository', () => {
       folderId: existingFolder.id,
     });
 
-    const removeSpy = vi.spyOn(baseClient, 'remove');
+    const removedKeys: string[] = [];
     const faultyClient: StorageClient = {
       ...baseClient,
       async setMany() {
         throw new Error('QUOTA_BYTES quota exceeded');
+      },
+      async remove(keys) {
+        const list = Array.isArray(keys) ? keys : [keys];
+        removedKeys.push(...list);
+        return baseClient.remove(keys);
       },
     };
 
@@ -469,8 +498,13 @@ describe('backupRepository and workspacePrefsRepository', () => {
         error.message.includes('已保留原有数据'),
     );
 
-    // Existing keys were never deleted before setMany failed.
-    expect(removeSpy).not.toHaveBeenCalled();
+    // No folder or note keys were removed; only the temporary recovery record was cleaned up.
+    expect(
+      removedKeys.filter(
+        (key) => key.startsWith(FOLDERS_KEY_PREFIX) || key.startsWith(NOTES_KEY_PREFIX),
+      ),
+    ).toEqual([]);
+    expect(removedKeys).toEqual([REPLACE_RECOVERY_KEY]);
     const folders = await folderRepository.list({ includeDeleted: true });
     const notes = await noteRepository.list({ includeDeleted: true });
     expect(folders.map((f) => f.id)).toEqual([existingFolder.id]);
@@ -639,8 +673,211 @@ describe('backupRepository and workspacePrefsRepository', () => {
       (error: unknown) =>
         error instanceof BackupImportError &&
         error.code === 'ROLLBACK_FAILED' &&
-        error.recovered === false,
+        error.recovered === false &&
+        error.snapshotPreserved === true,
     );
     expect(errorSpy).toHaveBeenCalled();
+
+    // Recovery snapshot MUST remain preserved in storage so user can export or retry recovery later!
+    const pending = await backupRepository.getPendingReplaceRecovery();
+    expect(pending).not.toBeNull();
+    expect(pending?.phase).toBe('rollback-failed');
+    expect(pending?.noteCount).toBe(1);
+
+    // User can export the preserved recovery snapshot even while storage removals are failing.
+    const exportedSnapshot = await backupRepository.exportPendingReplaceRecoveryBackup();
+    expect(exportedSnapshot?.notes).toHaveLength(1);
+    expect(exportedSnapshot?.notes[0]?.title).toBe('旧笔记');
+
+    // Once storage recovers, running recoverInterruptedReplaceImport restores original data and cleans snapshot.
+    const recoveryResult = await backupRepository.recoverInterruptedReplaceImport();
+    expect(recoveryResult.restoredNotes).toBe(1);
+    expect(recoveryResult.removedExtraKeys).toBe(1);
+    await expect(backupRepository.getPendingReplaceRecovery()).resolves.toBeNull();
+
+    const restoredNotes = await noteRepository.list({ includeDeleted: true });
+    expect(restoredNotes).toHaveLength(1);
+    expect(restoredNotes[0]?.title).toBe('旧笔记');
+    expect(restoredNotes[0]?.content).toBe('旧内容');
+  });
+
+  it('R10 fault injection: forbids replace import when creating recovery snapshot fails without touching existing data', async () => {
+    const baseClient = createChromeLocalStorageClient();
+    const existingFolder = await folderRepository.create({ name: '原目录' });
+    const existingNote = await noteRepository.create({
+      title: '原笔记',
+      content: '快照失败时不得修改原数据',
+      folderId: existingFolder.id,
+    });
+    await fakeBrowser.storage.local.set({
+      'sidememo:phase1:probe:record': { id: 'probe-primary', value: 'keep' },
+    });
+
+    const setManySpy = vi.fn();
+    const removeSpy = vi.fn();
+    const snapshotFailClient: StorageClient = {
+      ...baseClient,
+      async set(key, value) {
+        if (key === REPLACE_RECOVERY_KEY) {
+          throw new Error('QUOTA_BYTES quota exceeded while writing recovery snapshot');
+        }
+        return baseClient.set(key, value);
+      },
+      async setMany(entries) {
+        setManySpy(entries);
+        return baseClient.setMany(entries);
+      },
+      async remove(keys) {
+        removeSpy(keys);
+        return baseClient.remove(keys);
+      },
+    };
+
+    const repo = createBackupRepository(snapshotFailClient);
+    const now = '2026-12-20T09:00:00.000Z';
+    const incomingPayload: BackupPayload = {
+      app: 'SideMemo',
+      schemaVersion: 1,
+      exportedAt: now,
+      folders: [],
+      notes: [
+        {
+          id: crypto.randomUUID(),
+          folderId: null,
+          title: '新笔记',
+          content: '不应被写入',
+          pinned: false,
+          createdAt: now,
+          updatedAt: now,
+          revision: 1,
+          deletedAt: null,
+        },
+      ],
+    };
+
+    await expect(repo.importBackup(incomingPayload, 'replace')).rejects.toSatisfy(
+      (error: unknown) =>
+        error instanceof BackupImportError &&
+        error.code === 'SNAPSHOT_FAILED' &&
+        error.recovered === true &&
+        error.snapshotPreserved === false,
+    );
+
+    expect(setManySpy).not.toHaveBeenCalled();
+    expect(removeSpy).not.toHaveBeenCalled();
+    await expect(folderRepository.list({ includeDeleted: true })).resolves.toHaveLength(1);
+    await expect(noteRepository.getById(existingNote.id)).resolves.toMatchObject({
+      title: '原笔记',
+      content: '快照失败时不得修改原数据',
+    });
+    const probe = await fakeBrowser.storage.local.get('sidememo:phase1:probe:record');
+    expect(probe['sidememo:phase1:probe:record']).toEqual({ id: 'probe-primary', value: 'keep' });
+  });
+
+  it('R10 fault injection: recovers cleanly after simulated abrupt interruption mid-write and mid-cleanup without affecting non-note namespaces', async () => {
+    await fakeBrowser.storage.local.set({
+      'sidememo:phase1:probe:record': { id: 'probe-primary', value: 'keep-probe' },
+      'external:custom:key': 'keep-external',
+    });
+
+    const originalFolder = await folderRepository.create({ name: '重要原目录' });
+    const originalNote = await noteRepository.create({
+      title: '重要原笔记',
+      content: '中断后必须通过持久化恢复快照还原',
+      folderId: originalFolder.id,
+    });
+    const newNoteId = crypto.randomUUID();
+    const now = '2026-12-20T09:15:00.000Z';
+
+    // Simulate Options page abruptly closing mid-replace (snapshot persisted, partial incoming key written, obsolete keys mixed in).
+    const snapshotBeforeCrash = await createChromeLocalStorageClient().getByPrefix('sidememo:v1:');
+    const managedBeforeCrash: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(snapshotBeforeCrash)) {
+      if (key.startsWith(FOLDERS_KEY_PREFIX) || key.startsWith(NOTES_KEY_PREFIX)) {
+        managedBeforeCrash[key] = value;
+      }
+    }
+
+    await fakeBrowser.storage.local.set({
+      [REPLACE_RECOVERY_KEY]: {
+        importId: 'crashed-import-1',
+        schemaVersion: SCHEMA_VERSION,
+        phase: 'cleaning',
+        createdAt: now,
+        updatedAt: now,
+        previousEntries: managedBeforeCrash,
+        newlyAddedKeys: [`${NOTES_KEY_PREFIX}${newNoteId}`],
+        expectedTargetKeys: [`${NOTES_KEY_PREFIX}${newNoteId}`],
+        lastError: null,
+      },
+      // Simulate dirty mid-crash state: incoming note written AND original note corrupted/overwritten.
+      [`${NOTES_KEY_PREFIX}${newNoteId}`]: {
+        id: newNoteId,
+        folderId: null,
+        title: '半成品新笔记',
+        content: '中断残留',
+        pinned: false,
+        createdAt: now,
+        updatedAt: now,
+        revision: 1,
+        deletedAt: null,
+      },
+      [`${NOTES_KEY_PREFIX}${originalNote.id}`]: {
+        ...originalNote,
+        title: '被覆盖一半的脏标题',
+        content: '被覆盖一半的脏内容',
+      },
+    });
+
+    // Starting another replace import while a pending recovery snapshot exists MUST be blocked!
+    await expect(
+      backupRepository.importBackup(
+        {
+          app: 'SideMemo',
+          schemaVersion: SCHEMA_VERSION,
+          exportedAt: now,
+          folders: [],
+          notes: [],
+        },
+        'replace',
+      ),
+    ).rejects.toSatisfy(
+      (error: unknown) =>
+        error instanceof BackupImportError &&
+        error.code === 'PENDING_RECOVERY' &&
+        error.snapshotPreserved === true,
+    );
+
+    const summary = await backupRepository.getPendingReplaceRecovery();
+    expect(summary).toMatchObject({
+      importId: 'crashed-import-1',
+      phase: 'cleaning',
+      folderCount: 1,
+      noteCount: 1,
+    });
+
+    const recovered = await backupRepository.recoverInterruptedReplaceImport();
+    expect(recovered).toEqual({
+      restoredFolders: 1,
+      restoredNotes: 1,
+      removedExtraKeys: 1,
+    });
+
+    // Verify original data restored 100%, extra key removed, snapshot cleaned up, non-note namespaces untouched.
+    await expect(backupRepository.getPendingReplaceRecovery()).resolves.toBeNull();
+    const folders = await folderRepository.list({ includeDeleted: true });
+    const notes = await noteRepository.list({ includeDeleted: true });
+    expect(folders.map((f) => f.id)).toEqual([originalFolder.id]);
+    expect(notes.map((n) => n.id)).toEqual([originalNote.id]);
+    expect(notes[0]?.title).toBe('重要原笔记');
+    expect(notes[0]?.content).toBe('中断后必须通过持久化恢复快照还原');
+
+    const probe = await fakeBrowser.storage.local.get('sidememo:phase1:probe:record');
+    const external = await fakeBrowser.storage.local.get('external:custom:key');
+    expect(probe['sidememo:phase1:probe:record']).toEqual({
+      id: 'probe-primary',
+      value: 'keep-probe',
+    });
+    expect(external['external:custom:key']).toBe('keep-external');
   });
 });

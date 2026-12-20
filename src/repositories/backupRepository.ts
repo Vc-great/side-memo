@@ -5,11 +5,14 @@ import {
   buildNoteStorageKey,
   FOLDERS_KEY_PREFIX,
   NOTES_KEY_PREFIX,
+  REPLACE_RECOVERY_KEY,
 } from '@/repositories/notesStorageKeys';
 import { chromeLocalStorageClient } from '@/repositories/storageClient';
 import { createWorkspacePrefsRepository } from '@/repositories/workspacePrefsRepository';
 import {
   BackupPayloadSchema,
+  FolderSchema,
+  NoteSchema,
   SCHEMA_VERSION,
   type BackupPayload,
   type Folder,
@@ -20,9 +23,48 @@ import type { StorageClient } from '@/types/storage';
 export type BackupImportMode = 'merge' | 'replace';
 
 export type BackupValidationErrorCode =
-  'INVALID_JSON' | 'INVALID_SCHEMA' | 'DUPLICATE_FOLDER_ID' | 'DUPLICATE_NOTE_ID';
+  | 'INVALID_JSON'
+  | 'INVALID_SCHEMA'
+  | 'DUPLICATE_FOLDER_ID'
+  | 'DUPLICATE_NOTE_ID';
 
-export type BackupImportErrorCode = 'WRITE_FAILED' | 'CLEANUP_FAILED' | 'ROLLBACK_FAILED';
+export type BackupImportErrorCode =
+  | 'SNAPSHOT_FAILED'
+  | 'PENDING_RECOVERY'
+  | 'WRITE_FAILED'
+  | 'CLEANUP_FAILED'
+  | 'VERIFICATION_FAILED'
+  | 'ROLLBACK_FAILED';
+
+export type ReplaceRecoveryPhase = 'writing' | 'cleaning' | 'rollback-failed';
+
+export interface ReplaceImportRecoveryRecord {
+  importId: string;
+  schemaVersion: typeof SCHEMA_VERSION;
+  phase: ReplaceRecoveryPhase;
+  createdAt: string;
+  updatedAt: string;
+  previousEntries: Record<string, unknown>;
+  newlyAddedKeys: string[];
+  expectedTargetKeys: string[];
+  lastError: string | null;
+}
+
+export interface ReplaceImportRecoverySummary {
+  importId: string;
+  phase: ReplaceRecoveryPhase;
+  createdAt: string;
+  updatedAt: string;
+  folderCount: number;
+  noteCount: number;
+  lastError: string | null;
+}
+
+export interface ReplaceRecoveryResult {
+  restoredFolders: number;
+  restoredNotes: number;
+  removedExtraKeys: number;
+}
 
 export class BackupValidationError extends Error {
   readonly code: BackupValidationErrorCode;
@@ -39,12 +81,19 @@ export class BackupValidationError extends Error {
 export class BackupImportError extends Error {
   readonly code: BackupImportErrorCode;
   readonly recovered: boolean;
+  readonly snapshotPreserved: boolean;
 
-  constructor(code: BackupImportErrorCode, message: string, recovered: boolean) {
+  constructor(
+    code: BackupImportErrorCode,
+    message: string,
+    recovered: boolean,
+    snapshotPreserved = false,
+  ) {
     super(message);
     this.name = 'BackupImportError';
     this.code = code;
     this.recovered = recovered;
+    this.snapshotPreserved = snapshotPreserved;
   }
 }
 
@@ -66,10 +115,34 @@ export interface BackupImportResult {
   orphanFolderRefsNormalized: number;
 }
 
+export interface BackupImportOptions {
+  importId?: string;
+}
+
 export interface BackupRepository {
   exportBackup(): Promise<BackupPayload>;
   parseAndValidateBackup(rawJson: string): BackupPreview;
-  importBackup(payload: BackupPayload, mode: BackupImportMode): Promise<BackupImportResult>;
+  importBackup(
+    payload: BackupPayload,
+    mode: BackupImportMode,
+    options?: BackupImportOptions,
+  ): Promise<BackupImportResult>;
+  getPendingReplaceRecovery(): Promise<ReplaceImportRecoverySummary | null>;
+  recoverInterruptedReplaceImport(): Promise<ReplaceRecoveryResult>;
+  exportPendingReplaceRecoveryBackup(): Promise<BackupPayload | null>;
+  dismissPendingReplaceRecovery(): Promise<void>;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string');
+}
+
+function isReplaceRecoveryPhase(value: unknown): value is ReplaceRecoveryPhase {
+  return value === 'writing' || value === 'cleaning' || value === 'rollback-failed';
 }
 
 function compareIsoTimestamps(a: string, b: string): number {
@@ -188,6 +261,79 @@ function areSerializedValuesEqual(a: unknown, b: unknown): boolean {
   }
 }
 
+function areManagedSnapshotsEqual(
+  actual: Record<string, unknown>,
+  expected: Record<string, unknown>,
+): boolean {
+  const actualKeys = Object.keys(actual).filter(isManagedBackupKey);
+  const expectedKeys = Object.keys(expected).filter(isManagedBackupKey);
+  if (actualKeys.length !== expectedKeys.length) {
+    return false;
+  }
+  for (const key of expectedKeys) {
+    if (!Object.prototype.hasOwnProperty.call(actual, key)) {
+      return false;
+    }
+    if (!areSerializedValuesEqual(actual[key], expected[key])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function parseReplaceRecoveryRecord(raw: unknown): ReplaceImportRecoveryRecord | null {
+  if (!isRecord(raw)) {
+    return null;
+  }
+  if (
+    typeof raw.importId !== 'string' ||
+    raw.schemaVersion !== SCHEMA_VERSION ||
+    !isReplaceRecoveryPhase(raw.phase) ||
+    typeof raw.createdAt !== 'string' ||
+    typeof raw.updatedAt !== 'string' ||
+    !isRecord(raw.previousEntries) ||
+    !isStringArray(raw.newlyAddedKeys) ||
+    !isStringArray(raw.expectedTargetKeys) ||
+    (raw.lastError !== null && typeof raw.lastError !== 'string')
+  ) {
+    return null;
+  }
+
+  const sanitizedPreviousEntries: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(raw.previousEntries)) {
+    if (isManagedBackupKey(key)) {
+      sanitizedPreviousEntries[key] = value;
+    }
+  }
+
+  return {
+    importId: raw.importId,
+    schemaVersion: SCHEMA_VERSION,
+    phase: raw.phase,
+    createdAt: raw.createdAt,
+    updatedAt: raw.updatedAt,
+    previousEntries: sanitizedPreviousEntries,
+    newlyAddedKeys: raw.newlyAddedKeys.filter(isManagedBackupKey),
+    expectedTargetKeys: raw.expectedTargetKeys.filter(isManagedBackupKey),
+    lastError: raw.lastError,
+  };
+}
+
+async function readReplaceRecoveryRecord(
+  client: StorageClient,
+): Promise<ReplaceImportRecoveryRecord | null> {
+  const raw = await client.get<unknown>(REPLACE_RECOVERY_KEY);
+  if (raw === null) {
+    return null;
+  }
+  const parsed = parseReplaceRecoveryRecord(raw);
+  if (parsed === null) {
+    console.warn('[SideMemo] 检测到格式损坏的覆盖导入恢复记录，已安全忽略。');
+    return null;
+  }
+  return parsed;
+}
+
 async function readManagedEntriesSnapshot(client: StorageClient): Promise<Record<string, unknown>> {
   const [folderEntries, noteEntries] = await Promise.all([
     client.getByPrefix(FOLDERS_KEY_PREFIX),
@@ -199,28 +345,107 @@ async function readManagedEntriesSnapshot(client: StorageClient): Promise<Record
   };
 }
 
-/**
- * Best-effort rollback for replace import.
- * Only removes brand-new keys that actually appeared and restores previous entries that were
- * modified or missing, avoiding unnecessary writes when an atomic storage.set failed due to quota.
- */
-async function rollbackReplaceSnapshot(
+function summarizeRecoveryRecord(
+  record: ReplaceImportRecoveryRecord,
+): ReplaceImportRecoverySummary {
+  let folderCount = 0;
+  let noteCount = 0;
+  for (const key of Object.keys(record.previousEntries)) {
+    if (key.startsWith(FOLDERS_KEY_PREFIX)) {
+      folderCount += 1;
+    } else if (key.startsWith(NOTES_KEY_PREFIX)) {
+      noteCount += 1;
+    }
+  }
+  return {
+    importId: record.importId,
+    phase: record.phase,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    folderCount,
+    noteCount,
+    lastError: record.lastError,
+  };
+}
+
+function buildBackupPayloadFromEntries(
+  entries: Record<string, unknown>,
+  exportedAt: string,
+): BackupPayload {
+  const folders: Folder[] = [];
+  const notes: Note[] = [];
+
+  for (const [key, value] of Object.entries(entries)) {
+    if (key.startsWith(FOLDERS_KEY_PREFIX)) {
+      const parsed = FolderSchema.safeParse(value);
+      if (parsed.success) {
+        folders.push(parsed.data);
+      }
+    } else if (key.startsWith(NOTES_KEY_PREFIX)) {
+      const parsed = NoteSchema.safeParse(value);
+      if (parsed.success) {
+        notes.push(parsed.data);
+      }
+    }
+  }
+
+  return BackupPayloadSchema.parse({
+    app: 'SideMemo',
+    schemaVersion: SCHEMA_VERSION,
+    exportedAt,
+    folders,
+    notes,
+  });
+}
+
+async function markRecoveryRollbackFailed(
   client: StorageClient,
-  previousEntries: Record<string, unknown>,
-  newlyAddedKeys: readonly string[],
-): Promise<boolean> {
+  record: ReplaceImportRecoveryRecord,
+  errorDetail: string,
+): Promise<void> {
+  try {
+    await client.set(REPLACE_RECOVERY_KEY, {
+      ...record,
+      phase: 'rollback-failed',
+      updatedAt: new Date().toISOString(),
+      lastError: errorDetail,
+    } satisfies ReplaceImportRecoveryRecord);
+  } catch (markError: unknown) {
+    console.warn('[SideMemo] 更新恢复快照回滚失败状态时出错（原快照已保留）：', markError);
+  }
+}
+
+interface RollbackExecutionOutcome {
+  ok: boolean;
+  restoredFolders: number;
+  restoredNotes: number;
+  removedExtraKeys: number;
+  errorDetail?: string;
+}
+
+/**
+ * Restores managed folder/note namespaces strictly from a persisted recovery record,
+ * verifies post-rollback consistency, and removes the recovery record only after verified recovery.
+ * Never deletes the recovery record when rollback fails so the user retains a recovery path.
+ */
+async function executeRollbackFromRecord(
+  client: StorageClient,
+  record: ReplaceImportRecoveryRecord,
+): Promise<RollbackExecutionOutcome> {
   try {
     const currentEntries = await readManagedEntriesSnapshot(client);
 
-    const extraKeysToRemove = newlyAddedKeys.filter(
-      (key) => isManagedBackupKey(key) && Object.prototype.hasOwnProperty.call(currentEntries, key),
+    const extraKeysToRemove = Object.keys(currentEntries).filter(
+      (key) =>
+        isManagedBackupKey(key) &&
+        !Object.prototype.hasOwnProperty.call(record.previousEntries, key),
     );
     if (extraKeysToRemove.length > 0) {
       await client.remove(extraKeysToRemove);
     }
 
     const entriesToRestore: Record<string, unknown> = {};
-    for (const [key, prevValue] of Object.entries(previousEntries)) {
+    for (const [key, prevValue] of Object.entries(record.previousEntries)) {
       if (!isManagedBackupKey(key)) {
         continue;
       }
@@ -234,10 +459,40 @@ async function rollbackReplaceSnapshot(
       await client.setMany(entriesToRestore);
     }
 
-    return true;
+    const verifiedAfterRollback = await readManagedEntriesSnapshot(client);
+    if (!areManagedSnapshotsEqual(verifiedAfterRollback, record.previousEntries)) {
+      throw new Error('回滚后的数据校验与恢复快照不一致');
+    }
+
+    await client.remove(REPLACE_RECOVERY_KEY);
+
+    let restoredFolders = 0;
+    let restoredNotes = 0;
+    for (const key of Object.keys(record.previousEntries)) {
+      if (key.startsWith(FOLDERS_KEY_PREFIX)) {
+        restoredFolders += 1;
+      } else if (key.startsWith(NOTES_KEY_PREFIX)) {
+        restoredNotes += 1;
+      }
+    }
+
+    return {
+      ok: true,
+      restoredFolders,
+      restoredNotes,
+      removedExtraKeys: extraKeysToRemove.length,
+    };
   } catch (rollbackError: unknown) {
-    console.error('[SideMemo] 覆盖导入失败后的自动回滚未能完成：', rollbackError);
-    return false;
+    const detail = getErrorReason(rollbackError, '自动回滚失败');
+    console.error('[SideMemo] 覆盖导入恢复快照回滚未能完成：', rollbackError);
+    await markRecoveryRollbackFailed(client, record, detail);
+    return {
+      ok: false,
+      restoredFolders: 0,
+      restoredNotes: 0,
+      removedExtraKeys: 0,
+      errorDetail: detail,
+    };
   }
 }
 
@@ -276,14 +531,65 @@ export function createBackupRepository(
       return normalizeAndValidatePayload(decoded);
     },
 
+    async getPendingReplaceRecovery(): Promise<ReplaceImportRecoverySummary | null> {
+      const record = await readReplaceRecoveryRecord(client);
+      return record ? summarizeRecoveryRecord(record) : null;
+    },
+
+    async recoverInterruptedReplaceImport(): Promise<ReplaceRecoveryResult> {
+      const record = await readReplaceRecoveryRecord(client);
+      if (!record) {
+        throw new Error('当前没有待恢复的覆盖导入快照。');
+      }
+
+      const outcome = await executeRollbackFromRecord(client, record);
+      if (!outcome.ok) {
+        throw new BackupImportError(
+          'ROLLBACK_FAILED',
+          `从恢复快照还原数据失败，原恢复快照已保留在本地，请尝试导出恢复快照或释放空间后重试：${outcome.errorDetail ?? '未知存储错误'}`,
+          false,
+          true,
+        );
+      }
+
+      return {
+        restoredFolders: outcome.restoredFolders,
+        restoredNotes: outcome.restoredNotes,
+        removedExtraKeys: outcome.removedExtraKeys,
+      };
+    },
+
+    async exportPendingReplaceRecoveryBackup(): Promise<BackupPayload | null> {
+      const record = await readReplaceRecoveryRecord(client);
+      if (!record) {
+        return null;
+      }
+      return buildBackupPayloadFromEntries(record.previousEntries, record.createdAt);
+    },
+
+    async dismissPendingReplaceRecovery(): Promise<void> {
+      await client.remove(REPLACE_RECOVERY_KEY);
+    },
+
     async importBackup(
       payload: BackupPayload,
       mode: BackupImportMode,
+      options?: BackupImportOptions,
     ): Promise<BackupImportResult> {
       const preview = normalizeAndValidatePayload(payload);
       await prefsRepository.ensureSchemaMeta();
 
       if (mode === 'replace') {
+        const existingRecovery = await readReplaceRecoveryRecord(client);
+        if (existingRecovery !== null) {
+          throw new BackupImportError(
+            'PENDING_RECOVERY',
+            '检测到上次覆盖导入异常中断留下的恢复快照，请先恢复或处理该快照后再执行新的覆盖导入。',
+            false,
+            true,
+          );
+        }
+
         const previousEntries = await readManagedEntriesSnapshot(client);
         const previousKeys = new Set(Object.keys(previousEntries));
 
@@ -303,51 +609,117 @@ export function createBackupRepository(
           (key) => isManagedBackupKey(key) && !previousKeys.has(key),
         );
 
+        const now = new Date().toISOString();
+        const recoveryRecord: ReplaceImportRecoveryRecord = {
+          importId: options?.importId ?? crypto.randomUUID(),
+          schemaVersion: SCHEMA_VERSION,
+          phase: 'writing',
+          createdAt: now,
+          updatedAt: now,
+          previousEntries,
+          newlyAddedKeys,
+          expectedTargetKeys: Array.from(nextKeys),
+          lastError: null,
+        };
+
+        // Phase 0: Persist recovery snapshot BEFORE touching any folder/note records.
+        // If persisting the recovery snapshot fails (e.g. tight Chrome Storage quota), forbid replace import.
+        try {
+          await client.set(REPLACE_RECOVERY_KEY, recoveryRecord);
+        } catch (snapshotError: unknown) {
+          const reason = getErrorReason(snapshotError, '写入恢复快照失败');
+          throw new BackupImportError(
+            'SNAPSHOT_FAILED',
+            `创建覆盖导入恢复快照失败（可能是本地存储空间不足），已禁止本次覆盖导入并保留原有数据。建议先导出当前 JSON 备份或清理旧笔记后重试：${reason}`,
+            true,
+            false,
+          );
+        }
+
         // Phase 1: Write incoming entries FIRST without deleting existing records.
-        // If quota is exceeded or storage fails, existing records stay intact (or are rolled back).
         try {
           await client.setMany(nextEntries);
         } catch (writeError: unknown) {
           const reason = getErrorReason(writeError, '本地存储写入失败');
-          const rolledBack = await rollbackReplaceSnapshot(client, previousEntries, newlyAddedKeys);
-          if (!rolledBack) {
+          const rollback = await executeRollbackFromRecord(client, recoveryRecord);
+          if (!rollback.ok) {
             throw new BackupImportError(
               'ROLLBACK_FAILED',
-              `覆盖导入写入失败且自动回滚未完全成功，请立即导出当前数据排查：${reason}`,
+              `覆盖导入写入失败且自动回滚未完全成功，原数据恢复快照仍保留在本地，请立即重试恢复或导出快照备份：${reason}`,
               false,
+              true,
             );
           }
           throw new BackupImportError(
             'WRITE_FAILED',
-            `覆盖导入写入失败（可能是存储空间不足），已保留原有数据：${reason}`,
+            `覆盖导入写入失败（可能是存储空间不足），已保留原有数据并清理恢复快照：${reason}`,
             true,
+            false,
           );
         }
 
-        // Phase 2: Only after new data is durably written, prune obsolete keys inside managed prefixes.
+        // Phase 2: Only after new data is written, advance recovery state and prune obsolete keys.
         if (obsoleteKeys.length > 0) {
+          const cleaningRecord: ReplaceImportRecoveryRecord = {
+            ...recoveryRecord,
+            phase: 'cleaning',
+            updatedAt: new Date().toISOString(),
+          };
           try {
+            await client.set(REPLACE_RECOVERY_KEY, cleaningRecord);
             await client.remove(obsoleteKeys);
           } catch (cleanupError: unknown) {
             const reason = getErrorReason(cleanupError, '清理旧记录失败');
-            const rolledBack = await rollbackReplaceSnapshot(
-              client,
-              previousEntries,
-              newlyAddedKeys,
-            );
-            if (!rolledBack) {
+            const rollback = await executeRollbackFromRecord(client, cleaningRecord);
+            if (!rollback.ok) {
               throw new BackupImportError(
                 'ROLLBACK_FAILED',
-                `覆盖导入清理旧数据失败且自动回滚未完全成功，请立即导出当前数据排查：${reason}`,
+                `覆盖导入清理旧数据失败且自动回滚未完全成功，原数据恢复快照仍保留在本地，请立即重试恢复或导出快照备份：${reason}`,
                 false,
+                true,
               );
             }
             throw new BackupImportError(
               'CLEANUP_FAILED',
               `覆盖导入清理旧数据失败，已自动回滚并恢复原有数据：${reason}`,
               true,
+              false,
             );
           }
+        }
+
+        // Phase 3: Verify post-import consistency before removing the recovery snapshot.
+        let consistent = false;
+        try {
+          const verifiedEntries = await readManagedEntriesSnapshot(client);
+          consistent = areManagedSnapshotsEqual(verifiedEntries, nextEntries);
+        } catch {
+          // Leave consistent as false so rollback executes below.
+        }
+
+        if (!consistent) {
+          const rollback = await executeRollbackFromRecord(client, recoveryRecord);
+          if (!rollback.ok) {
+            throw new BackupImportError(
+              'ROLLBACK_FAILED',
+              '覆盖导入后数据一致性校验未通过且自动回滚未完全成功，原数据恢复快照仍保留在本地，请立即重试恢复或导出快照备份。',
+              false,
+              true,
+            );
+          }
+          throw new BackupImportError(
+            'VERIFICATION_FAILED',
+            '覆盖导入后数据一致性校验未通过，已根据恢复快照还原原有数据。',
+            true,
+            false,
+          );
+        }
+
+        // Phase 4: Clean up persisted recovery snapshot ONLY after confirmed consistency.
+        try {
+          await client.remove(REPLACE_RECOVERY_KEY);
+        } catch (cleanupSnapshotError: unknown) {
+          console.warn('[SideMemo] 清理已完成的覆盖导入恢复快照失败：', cleanupSnapshotError);
         }
 
         return {
