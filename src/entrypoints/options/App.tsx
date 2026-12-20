@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { browser } from 'wxt/browser';
 import { BrandMark } from '@/components/BrandMark';
 import { BackupPanel } from '@/features/backup/BackupPanel';
+import { DropboxSpikeCard } from '@/features/dropboxSpike/DropboxSpikeCard';
 import { folderRepository } from '@/repositories/folderRepository';
 import { noteRepository } from '@/repositories/noteRepository';
 import { NOTES_STORAGE_NAMESPACE } from '@/repositories/notesStorageKeys';
@@ -176,6 +177,8 @@ export default function App() {
         >
           <BackupPanel onDataChanged={() => void refreshDiagnostics()} />
         </Card>
+
+        <DropboxSpikeCard />
 
         <Card
           title={

@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { browser } from 'wxt/browser';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
-import { pingBackground, readStorageProbeViaBackground } from '@/services/runtimeBridge';
+import {
+  pingBackground,
+  readDropboxSpikeSwStatus,
+  readStorageProbeViaBackground,
+} from '@/services/runtimeBridge';
 
 function mockRuntimeResponse(response: unknown) {
   return vi
@@ -171,6 +175,33 @@ describe('runtimeBridge', () => {
 
       await expect(readStorageProbeViaBackground()).rejects.toThrow(
         /Background service worker returned an? (invalid|malformed) response for READ_STORAGE_PROBE\./,
+      );
+    });
+  });
+
+  describe('readDropboxSpikeSwStatus', () => {
+    it('returns validated sanitized Dropbox Spike SW status and rejects malformed payloads', async () => {
+      const validResponse = {
+        ok: true,
+        swActive: true,
+        connected: true,
+        hasRefreshToken: true,
+        expiresAt: 1_800_000_000_000,
+        lastRev: 'rev001',
+      };
+      mockRuntimeResponse(validResponse);
+      await expect(readDropboxSpikeSwStatus()).resolves.toEqual(validResponse);
+
+      mockRuntimeResponse({
+        ok: true,
+        swActive: true,
+        connected: 'yes',
+        hasRefreshToken: true,
+        expiresAt: null,
+        lastRev: null,
+      });
+      await expect(readDropboxSpikeSwStatus()).rejects.toThrow(
+        /malformed response for READ_DROPBOX_SPIKE_SW_STATUS/,
       );
     });
   });

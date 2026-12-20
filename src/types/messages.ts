@@ -1,7 +1,10 @@
 import type { BackupImportMode } from '@/repositories/backupRepository';
 import type { StorageProbeRecord } from '@/types/storage';
 
-export type RuntimeRequest = { type: 'PING_BACKGROUND' } | { type: 'READ_STORAGE_PROBE' };
+export type RuntimeRequest =
+  | { type: 'PING_BACKGROUND' }
+  | { type: 'READ_STORAGE_PROBE' }
+  | { type: 'READ_DROPBOX_SPIKE_SW_STATUS' };
 
 export type WorkspaceImportPrepareResponse =
   { ok: true; flushed: true } | { ok: false; reason: 'FLUSH_FAILED'; error: string };
@@ -32,10 +35,22 @@ export interface ReadStorageProbeResponse {
   namespaceKeyCount: number;
 }
 
+export interface ReadDropboxSpikeSwStatusResponse {
+  ok: true;
+  swActive: true;
+  connected: boolean;
+  hasRefreshToken: boolean;
+  expiresAt: number | null;
+  lastRev: string | null;
+}
+
 export interface RuntimeErrorResponse {
   ok: false;
   error: string;
 }
 
 export type RuntimeResponse =
-  PingBackgroundResponse | ReadStorageProbeResponse | RuntimeErrorResponse;
+  | PingBackgroundResponse
+  | ReadStorageProbeResponse
+  | ReadDropboxSpikeSwStatusResponse
+  | RuntimeErrorResponse;

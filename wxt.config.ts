@@ -12,6 +12,7 @@ export default defineConfig({
       default_title: '打开 SideMemo',
     },
     permissions: ['sidePanel', 'storage'],
+    optional_permissions: ['identity'],
     icons: {
       16: 'icon/16.png',
       32: 'icon/32.png',
