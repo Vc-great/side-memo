@@ -1,4 +1,5 @@
 import { browser } from 'wxt/browser';
+import { dropboxSpikeStorage } from '@/features/dropboxSpike/storage';
 import { storageProbeRepository } from '@/repositories/storageProbeRepository';
 import type { RuntimeRequest, RuntimeResponse } from '@/types/messages';
 
@@ -7,7 +8,11 @@ function isRuntimeRequest(message: unknown): message is RuntimeRequest {
     return false;
   }
   const type = (message as { type: unknown }).type;
-  return type === 'PING_BACKGROUND' || type === 'READ_STORAGE_PROBE';
+  return (
+    type === 'PING_BACKGROUND' ||
+    type === 'READ_STORAGE_PROBE' ||
+    type === 'READ_DROPBOX_SPIKE_SW_STATUS'
+  );
 }
 
 async function configureSidePanelBehavior(): Promise<void> {
@@ -57,6 +62,20 @@ async function handleRuntimeRequest(request: RuntimeRequest): Promise<RuntimeRes
         ok: true,
         record,
         namespaceKeyCount,
+      };
+    }
+    case 'READ_DROPBOX_SPIKE_SW_STATUS': {
+      const [session, probeState] = await Promise.all([
+        dropboxSpikeStorage.readSession(),
+        dropboxSpikeStorage.readProbeState(),
+      ]);
+      return {
+        ok: true,
+        swActive: true,
+        connected: session !== null,
+        hasRefreshToken: session !== null && session.refreshToken.length > 0,
+        expiresAt: session?.expiresAt ?? null,
+        lastRev: probeState.lastRev,
       };
     }
   }

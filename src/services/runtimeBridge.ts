@@ -2,6 +2,7 @@ import { browser } from 'wxt/browser';
 import { isStorageProbeRecord } from '@/repositories/storageProbeRepository';
 import type {
   PingBackgroundResponse,
+  ReadDropboxSpikeSwStatusResponse,
   ReadStorageProbeResponse,
   RuntimeErrorResponse,
   RuntimeRequest,
@@ -44,10 +45,25 @@ function isReadStorageProbeResponse(response: unknown): response is ReadStorageP
   );
 }
 
-async function sendRuntimeRequest<T extends PingBackgroundResponse | ReadStorageProbeResponse>(
-  request: RuntimeRequest,
-  isValidResponse: (response: unknown) => response is T,
-): Promise<T> {
+function isReadDropboxSpikeSwStatusResponse(
+  response: unknown,
+): response is ReadDropboxSpikeSwStatusResponse {
+  if (!isRecord(response)) {
+    return false;
+  }
+  return (
+    response.ok === true &&
+    response.swActive === true &&
+    typeof response.connected === 'boolean' &&
+    typeof response.hasRefreshToken === 'boolean' &&
+    (response.expiresAt === null || typeof response.expiresAt === 'number') &&
+    (response.lastRev === null || typeof response.lastRev === 'string')
+  );
+}
+
+async function sendRuntimeRequest<
+  T extends PingBackgroundResponse | ReadStorageProbeResponse | ReadDropboxSpikeSwStatusResponse,
+>(request: RuntimeRequest, isValidResponse: (response: unknown) => response is T): Promise<T> {
   const response: unknown = await browser.runtime.sendMessage(request);
   if (!isRecord(response)) {
     throw new Error(`Background service worker returned an invalid response for ${request.type}.`);
@@ -69,4 +85,11 @@ export function pingBackground(): Promise<PingBackgroundResponse> {
 
 export function readStorageProbeViaBackground(): Promise<ReadStorageProbeResponse> {
   return sendRuntimeRequest({ type: 'READ_STORAGE_PROBE' }, isReadStorageProbeResponse);
+}
+
+export function readDropboxSpikeSwStatus(): Promise<ReadDropboxSpikeSwStatusResponse> {
+  return sendRuntimeRequest(
+    { type: 'READ_DROPBOX_SPIKE_SW_STATUS' },
+    isReadDropboxSpikeSwStatusResponse,
+  );
 }
