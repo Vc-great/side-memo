@@ -282,10 +282,7 @@ interface PrepareCollector {
   dispose: () => void;
 }
 
-function createPrepareCollector(
-  channel: SyncChannelAdapter,
-  importId: string,
-): PrepareCollector {
+function createPrepareCollector(channel: SyncChannelAdapter, importId: string): PrepareCollector {
   const discoveredInstances = new Set<string>();
   const resultsByInstance = new Map<string, WorkspaceImportPrepareResponse>();
   let firstFailureError: string | null = null;
@@ -740,7 +737,10 @@ export function subscribeImportLockState(
     if (!lockChange) {
       return;
     }
-    if (isWorkspaceImportLockRecord(lockChange.newValue) && isImportLockFresh(lockChange.newValue)) {
+    if (
+      isWorkspaceImportLockRecord(lockChange.newValue) &&
+      isImportLockFresh(lockChange.newValue)
+    ) {
       onChange(lockChange.newValue);
     } else {
       onChange(null);

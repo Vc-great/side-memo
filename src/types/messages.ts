@@ -4,8 +4,7 @@ import type { StorageProbeRecord } from '@/types/storage';
 export type RuntimeRequest = { type: 'PING_BACKGROUND' } | { type: 'READ_STORAGE_PROBE' };
 
 export type WorkspaceImportPrepareResponse =
-  | { ok: true; flushed: true }
-  | { ok: false; reason: 'FLUSH_FAILED'; error: string };
+  { ok: true; flushed: true } | { ok: false; reason: 'FLUSH_FAILED'; error: string };
 
 export type WorkspaceImportSyncMessage =
   | { type: 'WORKSPACE_IMPORT_PREPARE'; importId: string; mode: BackupImportMode }
@@ -39,6 +38,4 @@ export interface RuntimeErrorResponse {
 }
 
 export type RuntimeResponse =
-  | PingBackgroundResponse
-  | ReadStorageProbeResponse
-  | RuntimeErrorResponse;
+  PingBackgroundResponse | ReadStorageProbeResponse | RuntimeErrorResponse;

@@ -291,8 +291,7 @@ export function BackupPanel({
               ? '已有另一项备份导入正在进行中'
               : '导入已暂停，未修改本地数据',
           description:
-            outcome.error ||
-            '侧边栏存在未保存的草稿且自动保存失败，请先在侧边栏重试保存后再导入。',
+            outcome.error || '侧边栏存在未保存的草稿且自动保存失败，请先在侧边栏重试保存后再导入。',
         });
         return;
       }
@@ -353,8 +352,7 @@ export function BackupPanel({
               ? '已有另一项备份导入正在进行中'
               : '恢复已暂停，未修改本地数据',
           description:
-            outcome.error ||
-            '侧边栏存在未保存的草稿且自动保存失败，请先在侧边栏处理后再恢复快照。',
+            outcome.error || '侧边栏存在未保存的草稿且自动保存失败，请先在侧边栏处理后再恢复快照。',
         });
         return;
       }

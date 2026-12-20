@@ -164,12 +164,7 @@ export default function App() {
         syncExternalImportLock(lock);
       },
     });
-  }, [
-    prepareExternalImport,
-    completeExternalImport,
-    abortExternalImport,
-    syncExternalImportLock,
-  ]);
+  }, [prepareExternalImport, completeExternalImport, abortExternalImport, syncExternalImportLock]);
 
   const activeNote = useMemo(
     () => notes.find((note) => note.id === activeNoteId) ?? null,

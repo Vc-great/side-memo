@@ -23,10 +23,7 @@ import type { StorageClient } from '@/types/storage';
 export type BackupImportMode = 'merge' | 'replace';
 
 export type BackupValidationErrorCode =
-  | 'INVALID_JSON'
-  | 'INVALID_SCHEMA'
-  | 'DUPLICATE_FOLDER_ID'
-  | 'DUPLICATE_NOTE_ID';
+  'INVALID_JSON' | 'INVALID_SCHEMA' | 'DUPLICATE_FOLDER_ID' | 'DUPLICATE_NOTE_ID';
 
 export type BackupImportErrorCode =
   | 'SNAPSHOT_FAILED'
@@ -253,12 +250,36 @@ function getErrorReason(error: unknown, fallback: string): string {
     : fallback;
 }
 
-function areSerializedValuesEqual(a: unknown, b: unknown): boolean {
-  try {
-    return JSON.stringify(a) === JSON.stringify(b);
-  } catch {
+function areValuesDeepEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) {
+    return true;
+  }
+  if (typeof a !== typeof b || a === null || b === null) {
     return false;
   }
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) {
+      return false;
+    }
+    return a.every((item, index) => areValuesDeepEqual(item, b[index]));
+  }
+  if (isRecord(a) && isRecord(b)) {
+    const keysA = Object.keys(a).filter((key) => a[key] !== undefined);
+    const keysB = Object.keys(b).filter((key) => b[key] !== undefined);
+    if (keysA.length !== keysB.length) {
+      return false;
+    }
+    for (const key of keysA) {
+      if (!Object.prototype.hasOwnProperty.call(b, key)) {
+        return false;
+      }
+      if (!areValuesDeepEqual(a[key], b[key])) {
+        return false;
+      }
+    }
+    return true;
+  }
+  return false;
 }
 
 function areManagedSnapshotsEqual(
@@ -274,7 +295,7 @@ function areManagedSnapshotsEqual(
     if (!Object.prototype.hasOwnProperty.call(actual, key)) {
       return false;
     }
-    if (!areSerializedValuesEqual(actual[key], expected[key])) {
+    if (!areValuesDeepEqual(actual[key], expected[key])) {
       return false;
     }
   }
@@ -450,7 +471,7 @@ async function executeRollbackFromRecord(
         continue;
       }
       const hasCurrent = Object.prototype.hasOwnProperty.call(currentEntries, key);
-      if (!hasCurrent || !areSerializedValuesEqual(currentEntries[key], prevValue)) {
+      if (!hasCurrent || !areValuesDeepEqual(currentEntries[key], prevValue)) {
         entriesToRestore[key] = prevValue;
       }
     }
