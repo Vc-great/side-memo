@@ -172,9 +172,16 @@ flowchart LR
 
 ---
 
-## 6. 应用配置区分与发布前准备
+## 6. 应用配置区分与发布配置（Phase 2B T2.1）
 
-- **开发构建与正式发布区分**：
-  - 通过构建时环境变量 `WXT_DROPBOX_APP_KEY` 注入 Dropbox 公开 App Key（客户端绝不含 `client_secret`）。
-  - 本地开发在 `.env.local` 中配置开发测试应用 App Key（并可通过 `WXT_EXTENSION_PUBLIC_KEY` 临时固定本地扩展 ID）；正式发布在 CI/发布流水线中注入已通过 Dropbox Production Status 审核的正式应用 App Key（上传 CWS 时不得携带 `manifest.key`）。
-  - Options 正式「云端备份」卡片不向普通用户暴露 App Key、Redirect URI 等开发配置项；仅在底部的「存储诊断（开发/排障）」区域以脱敏/只读形式展示配置状态与 Redirect URI。
+- **集中公开应用配置（`src/features/cloudBackup/publicAppConfig.ts`）**：
+  - 统一维护官方默认 Dropbox 公开 App Key（`DEFAULT_DROPBOX_APP_KEY`，严禁含 `client_secret` 或虚构占位值）与 Chrome Web Store 草稿公开公钥（`DEFAULT_EXTENSION_PUBLIC_KEY`，对应固定 Extension ID `focchnhijoccdbhdfhdngbkaheafbkjh` 与精确 Redirect URI `https://focchnhijoccdbhdfhdngbkaheafbkjh.chromiumapp.org/`）。
+  - `dropboxConfig.ts` 按严格优先级解析公开 App Key：`WXT_DROPBOX_APP_KEY`（开发者/CI 覆盖） > `DEFAULT_DROPBOX_APP_KEY`（官方默认）。
+- **四类分发场景的 Extension ID 一致性**：
+  - 本地开发、CI 验证构建、GitHub Releases 解压分发包（`WXT_DISTRIBUTION_TARGET=unpacked`，默认）均自动注入 `manifest.key`，保证解压加载 ID 与商店版完全一致；
+  - Chrome Web Store 上传包（`WXT_DISTRIBUTION_TARGET=cws`）自动剔除 `manifest.key`，由 CWS 托管密钥签名并保持同一 ID。
+- **CI 与正式发布门禁分离**：
+  - 普通 CI（`.github/workflows/ci.yml`）使用隔离测试配置完成质量验证与 E2E，不访问真实 Dropbox 数据；
+  - 正式发布工作流（`.github/workflows/release.yml`）开启 `WXT_REQUIRE_RELEASE_CONFIG=true` 并运行 `scripts/verify-release-build.mjs --require-release`，缺少真实 Dropbox 公开 App Key 或不满足分发 Manifest 规范时直接失败阻断发布，严禁生成 Dropbox 被禁用的发布包。
+- **UI 洁净边界**：Options 正式「云端备份」卡片绝不向普通用户暴露 App Key、Redirect URI 或开发者配置操作说明；开发构建缺失配置时的提示仅在未配置状态显示，正式发布构建通过构建门禁确保该提示不会出现。
+- 详见三角色操作说明：[Dropbox 开发与发布配置指南](../guides/dropbox-release-setup.md)。

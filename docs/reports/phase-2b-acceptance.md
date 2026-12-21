@@ -89,27 +89,44 @@
 
 ---
 
-## 5. 正式发布前人工配置清单（Dropbox App / 稳定 Extension ID / Production Status）
+## 5. Phase 2B T2.1 开箱即用与发布配置验收矩阵（R01–R13）
 
-正式面向普通用户发布前，请按以下清单完成应用级配置（开发与测试环境请使用独立的 Dropbox 测试应用，切勿混用用户正式备份文件）：
+> **诚实状态声明**：Chrome Web Store 草稿公开公钥与固定 Extension ID（`focchnhijoccdbhdfhdngbkaheafbkjh`）已完成配置与真实构建/E2E 验证；因正式 SideMemo Dropbox 应用（需确认与 T1 测试应用区分）的公开 `DROPBOX_APP_KEY` 与 Redirect URI 登记仍待人工完成，未注入真实 App Key 前严格禁止使用虚构值绕过校验，也禁止将当前 CI 构建产物标为正式可用发布包。
 
-1. **创建正式 Dropbox Scoped Access（App Folder）应用**：
-   - 登录 [Dropbox App Console](https://www.dropbox.com/developers/apps) → **Create app** → **Scoped access** → **App folder**（严禁选择 Full Dropbox），应用名称建议为 `SideMemo`（对应云端目录 `Dropbox/Apps/SideMemo/sidememo-backup-v1.json`）。
-   - 在 **Permissions** 仅勾选最小 3 项 Scope 并点击 **Submit**：
-     - `files.metadata.read`
-     - `files.content.read`
-     - `files.content.write`
-   - 在 **Settings** 复制公开 **App key**（严禁使用或提交 App secret）。
-2. **固定稳定 Extension ID 与精确 Redirect URI**：
-   - **正式发布（Chrome Web Store）**：首次上传扩展 ZIP 至 Chrome Developer Dashboard（保存 Draft 即可）获得固定的 32 位正式 Extension ID，在 Dropbox App Console → **OAuth 2 → Redirect URIs** 添加精确地址：`https://<正式32位扩展ID>.chromiumapp.org/`（必须保留末尾 `/`）。上传 CWS 的构建包不得包含 `manifest.key`。
-   - **本地研发与测试**：复制 `.env.example` 为 `.env.local`（已被 `.gitignore` 忽略），填入测试应用的 `WXT_DROPBOX_APP_KEY`，并可选配置 `WXT_EXTENSION_PUBLIC_KEY`（Base64 公钥）以在本地固定扩展 ID，再执行 `pnpm build`。
-3. **申请 Dropbox Production Status**：
-   - 开发模式（Development）最多支持 500 个独立账号，且达到 50 个独立账号后会触发 14 天倒计时冻结新增授权。
-   - 正式公开发布前，需在 Dropbox App Console → **Settings → Apply for production** 提交免费审核（通常 1–3 个工作日），审核说明需与 App Folder + 最小 3 项 Scope 及本地优先隐私声明一致。
+| 编号 | 验证内容                                   | 当前状态                                     | 验证依据 / 阻塞说明                                                                                                                                                                     |
+| ---- | ------------------------------------------ | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R01  | 默认构建无需手动填写 App Key               | **BLOCKED（待注入正式 App Key）**            | 已完成 `DEFAULT_DROPBOX_APP_KEY` 集中配置机制与单测验证；待填入正式公开 App Key 后即可在默认构建自动生效                                                                                |
+| R02  | 默认构建「连接 Dropbox」按钮可用           | **BLOCKED（待注入正式 App Key）**            | 配置注入后 `CloudBackupCard` 自动启用「连接 Dropbox」并隐藏未配置提示；当前未填正式 Key 时按钮按预期保持禁用                                                                            |
+| R03  | 环境变量可覆盖默认 App Key                 | **PASS**                                     | `tests/unit/dropboxDistributionConfig.test.ts` 验证 `WXT_DROPBOX_APP_KEY` 优先级高于 `DEFAULT_DROPBOX_APP_KEY`                                                                          |
+| R04  | 解压分发构建的 Extension ID 稳定           | **PASS**                                     | `manifest.key` 固定为 CWS 草稿 RSA-2048 SPKI 公钥，`verify:unpacked` 与真实 Chrome MV3 E2E 均实测加载 ID 为 `focchnhijoccdbhdfhdngbkaheafbkjh`；`build:cws` 验证自动剔除 `manifest.key` |
+| R05  | OAuth 回调地址与 Dropbox 注册配置精确匹配  | **部分 PASS / 待控制台登记**                 | 代码与 E2E 已锁定精确回调 `https://focchnhijoccdbhdfhdngbkaheafbkjh.chromiumapp.org/`（含末尾 `/`）；待在正式 Dropbox App Console 完成登记                                              |
+| R06  | 全新 Chrome Profile 安装后直接授权成功     | **BLOCKED（待人工验收）**                    | 依赖正式 `DROPBOX_APP_KEY` 注入与 Dropbox Console 登记回调后的真实 Chrome Profile 人工授权与截图                                                                                        |
+| R07  | 用户无需进入 Dropbox Developer Console     | **BLOCKED（待注入正式 App Key）**            | Options 卡片已验证零 App Key / Redirect URI 输入框；待注入正式 App Key 后随 R06 一并完成端到端人工验收                                                                                  |
+| R08  | 不同 Dropbox 用户使用同一 App Key 独立授权 | **待人工验收**                               | 需第二个独立 Dropbox 账号（且在开发模式开启 Development users）完成真实多账号授权验证                                                                                                   |
+| R09  | Chrome 重启后 Token 自动恢复               | **PASS（协议仿真 E2E）/ 待真实账号人工验收** | `tests/e2e/cloud-backup.spec.ts` 已在真实 `userDataDir` 退出重启中验证持久化与自动补做；真实 Dropbox Token 恢复待随 R06 人工验证                                                        |
+| R10  | 正式发布配置缺失时阻止发布构建             | **PASS**                                     | 实测 `pnpm build:release:unpacked` / `pnpm build:release:cws` 在缺少 App Key 时直接以非零状态码失败阻断                                                                                 |
+| R11  | App Secret、Token、签名私钥零泄露          | **PASS**                                     | `wxt.config.ts` 拒绝构建期 App Secret，`verify-release-build.mjs` 全量扫描构建产物零私钥/Secret，单测与 E2E 零 Token 泄露                                                               |
+| R12  | 已有笔记及本地数据不丢失                   | **PASS（本地备份已核验）**                   | 人工已确认切换固定 ID 前完成本地 JSON 备份（1 个活跃目录、2 篇活跃笔记，Schema 校验通过）；覆盖/合并恢复与本地存储隔离已全量回归                                                        |
+| R13  | Phase 2A、Phase 2B 全量功能回归            | **PASS**                                     | 全量 `lint`、`format:check`、`typecheck`、单元测试与真实 Chrome MV3 E2E 全部通过                                                                                                        |
 
 ---
 
-## 6. 真实 Chrome 环境人工验收步骤（使用独立测试应用）
+## 6. 正式发布前人工配置清单（当前仅余正式 Dropbox App Key）
+
+详细三角色说明见 [Dropbox 开发与发布配置指南](../guides/dropbox-release-setup.md)。
+
+1. **已完成**：
+   - Chrome Web Store 草稿公钥固定方案（方案 A）已落地：固定 Extension ID `focchnhijoccdbhdfhdngbkaheafbkjh`，精确 Redirect URI `https://focchnhijoccdbhdfhdngbkaheafbkjh.chromiumapp.org/`。
+   - 切换 Extension ID 前的本地笔记 JSON 备份已完成核验。
+2. **待人工完成（唯一剩余阻塞）**：
+   - 确认现有 Dropbox `side-memo` 应用是否为 T1 测试应用；若是，请在 [Dropbox App Console](https://www.dropbox.com/developers/apps) 新建独立的正式 **Scoped access + App folder** 应用（仅勾选 `files.metadata.read`、`files.content.read`、`files.content.write`）。
+   - 在正式应用的 **Settings → OAuth 2 → Redirect URIs** 精确登记 `https://focchnhijoccdbhdfhdngbkaheafbkjh.chromiumapp.org/`（保留末尾 `/`）。
+   - 提供该正式应用的公开 **App key**（严禁提供 App secret），写入 [publicAppConfig.ts](../../src/features/cloudBackup/publicAppConfig.ts) 的 `DEFAULT_DROPBOX_APP_KEY`（并可同步配置至 GitHub Actions Repository Variables `WXT_DROPBOX_APP_KEY`）。
+   - **关于 Production Status**：开发模式开启 **Enable additional users** 后最多支持 500 个独立账号（满 50 账号触发 14 天倒计时），当前自用与早期验证阶段**不是**强制前置条件；面向公众大规模发布前再提交免费 Production 审核即可。
+
+---
+
+## 7. 真实 Chrome 环境人工验收步骤（使用独立测试应用）
 
 1. 在 `.env.local` 配置独立测试应用 `WXT_DROPBOX_APP_KEY`，执行 `pnpm build`，在 `chrome://extensions/` 加载 `.output/chrome-mv3/`，确认 Dropbox Console 已登记精确 Redirect URI `https://<扩展ID>.chromiumapp.org/`。
 2. **连接与取消授权（A01, A02）**：打开设置页 → 点击「连接 Dropbox」→ 先在 Chrome 权限弹窗允许 `identity`，在 Dropbox 授权页点击关闭/取消，验证保持「未连接」；再次点击「连接 Dropbox」完成登录授权，确认 Dropbox 网页端自动创建 `Apps/<测试应用名>/sidememo-backup-v1.json`，卡片显示「已连接 / 已备份」且自动备份已开启。

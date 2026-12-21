@@ -37,7 +37,17 @@ SideMemo 是一个轻量级、本地优先（Local-first）的开源 Chrome 侧�
 - **pnpm**：`>= 10.0.0`（仓库通过 `packageManager` 字段固定为 `pnpm@10.33.0`）
 - **浏览器**：Google Chrome（支持 Manifest V3 Side Panel API，建议 Chrome 116+）
 
-## 本地开发
+## 快速使用（普通用户）
+
+1. 在 Chrome 中安装正式发布的 SideMemo 扩展（Chrome Web Store 安装，或加载正式发布包中的 `.output/chrome-mv3` 目录）。
+2. 将 **SideMemo** 固定到浏览器工具栏，点击图标打开侧边栏即可离线开始记录笔记。
+3. 如需开启 **Dropbox 云端备份**（可选）：
+   - 点击侧边栏顶栏的 **设置** 图标打开设置页面；
+   - 在「云端备份」卡片点击 **「连接 Dropbox」**；
+   - 在弹出的 Dropbox 官方页面完成登录与授权，自动返回 SideMemo 即可完成初始化并开启自动备份。
+   - **普通用户无需**注册 Dropbox Developer App、填写 App Key、配置 Redirect URI、创建 `.env.local`、重新构建扩展或安装 Dropbox 桌面客户端。
+
+## 本地开发（开发者）
 
 ```bash
 # 1. 安装依赖（自动执行 wxt prepare 生成类型）
@@ -47,11 +57,14 @@ pnpm install
 pnpm dev
 ```
 
+如需在开发时切换为独立的 Dropbox 测试应用，可复制 `.env.example` 为 `.env.local` 并设置 `WXT_DROPBOX_APP_KEY`（切勿提交 `.env.local` 或任何 App Secret）。详细配置见 [Dropbox 开发与发布配置指南](docs/guides/dropbox-release-setup.md)。
+
 ## 在 Chrome 中加载扩展
 
 1. 选择对应的构建模式：
-   - **生产构建**（推荐用于验收与常规使用）：执行 `pnpm build`，产物输出至 `.output/chrome-mv3`。
+   - **解压分发构建**（固定官方 Extension ID `focchnhijoccdbhdfhdngbkaheafbkjh`）：执行 `pnpm build`，产物输出至 `.output/chrome-mv3`。
    - **开发构建**（用于本地调试与热更新）：保持 `pnpm dev` 运行，产物输出至 `.output/chrome-mv3-dev`。
+   - **Chrome Web Store 上传包**（自动移除 `manifest.key`）：执行 `pnpm zip:release:cws`。
 2. 在 Chrome 地址栏打开 `chrome://extensions/`。
 3. 开启右上角的 **开发者模式（Developer mode）**。
 4. 点击 **加载已解压的扩展程序（Load unpacked）**，按第 1 步选择的模式加载对应目录：
@@ -61,17 +74,21 @@ pnpm dev
 
 ## 常用命令
 
-| 命令                | 说明                                                                             |
-| ------------------- | -------------------------------------------------------------------------------- |
-| `pnpm dev`          | 启动 WXT 开发模式（输出开发构建至 `.output/chrome-mv3-dev`）                     |
-| `pnpm build`        | 构建生产版本至 `.output/chrome-mv3`                                              |
-| `pnpm zip`          | 打包 Chrome 扩展 ZIP 至 `.output/side-memo-<version>-chrome.zip`                 |
-| `pnpm lint`         | 运行 ESLint 代码规范检查                                                         |
-| `pnpm format`       | 使用 Prettier 自动格式化代码                                                     |
-| `pnpm format:check` | 检查代码格式是否符合 Prettier 规范                                               |
-| `pnpm typecheck`    | 运行 `wxt prepare && tsc --noEmit` 类型检查                                      |
-| `pnpm test`         | 运行 Vitest 单元测试                                                             |
-| `pnpm test:e2e`     | 使用 Playwright 加载 `.output/chrome-mv3` 运行 E2E 测试（需先执行 `pnpm build`） |
+| 命令                        | 说明                                                                                |
+| --------------------------- | ----------------------------------------------------------------------------------- |
+| `pnpm dev`                  | 启动 WXT 开发模式（输出开发构建至 `.output/chrome-mv3-dev`）                        |
+| `pnpm build`                | 构建解压分发版本至 `.output/chrome-mv3`（含固定 `manifest.key`）                    |
+| `pnpm zip`                  | 打包解压分发 ZIP 至 `.output/side-memo-<version>-chrome.zip`                        |
+| `pnpm build:cws`            | 构建 Chrome Web Store 版本（自动剔除 `manifest.key`）                               |
+| `pnpm zip:release:unpacked` | 严格校验正式配置并打包可分发的解压版 ZIP（缺少 Dropbox App Key 或公钥时直接失败）   |
+| `pnpm zip:release:cws`      | 严格校验正式配置并打包 Chrome Web Store 正式 ZIP（缺少 Dropbox App Key 时直接失败） |
+| `pnpm verify:unpacked`      | 校验 `.output/chrome-mv3` 权限、固定 Extension ID 与零敏感信息泄露                  |
+| `pnpm lint`                 | 运行 ESLint 代码规范检查                                                            |
+| `pnpm format`               | 使用 Prettier 自动格式化代码                                                        |
+| `pnpm format:check`         | 检查代码格式是否符合 Prettier 规范                                                  |
+| `pnpm typecheck`            | 运行 `wxt prepare && tsc --noEmit` 类型检查                                         |
+| `pnpm test`                 | 运行 Vitest 单元测试                                                                |
+| `pnpm test:e2e`             | 使用 Playwright 加载 `.output/chrome-mv3` 运行 E2E 测试（需先执行 `pnpm build`）    |
 
 > 首次在本地运行 E2E 测试前，若尚未下载 Playwright Chromium，请先执行：`pnpm exec playwright install chromium`。
 
@@ -119,6 +136,7 @@ side-memo/
 - [Phase 2A 产品与技术设计文档](docs/design/phase-2a-product-design.md)
 - [Phase 2B 产品与技术设计文档](docs/design/phase-2b-product-design.md)
 - [开发与 Agent 协作规范](AGENTS.md)
+- [Dropbox 开发与发布配置指南](docs/guides/dropbox-release-setup.md)
 - [Phase 1 验收报告](docs/reports/phase-1-acceptance.md)
 - [Phase 2A 验收报告](docs/reports/phase-2a-acceptance.md)
 - [Phase 2B T1 Dropbox 技术验证报告](docs/reports/phase-2b-t1-dropbox-spike.md)
