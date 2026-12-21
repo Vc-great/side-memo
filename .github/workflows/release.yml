@@ -1,0 +1,82 @@
+name: Release Build
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  release-packages:
+    name: Build & Verify Distributable Chrome MV3 Packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # Optional Repository Variables override built-in public defaults in publicAppConfig.ts.
+      # Release build MUST fail if neither Repository Variable nor DEFAULT_DROPBOX_APP_KEY is set.
+      WXT_DROPBOX_APP_KEY: ${{ vars.WXT_DROPBOX_APP_KEY }}
+      WXT_EXTENSION_PUBLIC_KEY: ${{ vars.WXT_EXTENSION_PUBLIC_KEY }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Quality gates (lint, format, typecheck, unit tests)
+        run: pnpm lint && pnpm format:check && pnpm typecheck && pnpm test
+
+      - name: Build & verify Chrome Web Store release ZIP (no manifest.key)
+        run: |
+          pnpm zip:release:cws
+          mkdir -p release-artifacts/cws
+          cp .output/*.zip release-artifacts/cws/
+
+      - name: Build & verify unpacked developer-mode release package (pinned Extension ID)
+        run: |
+          pnpm zip:release:unpacked
+          mkdir -p release-artifacts/unpacked-zip
+          cp .output/*.zip release-artifacts/unpacked-zip/
+
+      - name: Upload formal unpacked release directory
+        uses: actions/upload-artifact@v4
+        with:
+          name: sidememo-release-unpacked-chrome-mv3
+          path: .output/chrome-mv3
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload formal unpacked developer-mode release ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: sidememo-release-unpacked-zip
+          path: release-artifacts/unpacked-zip/*.zip
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload formal Chrome Web Store release ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: sidememo-release-cws-zip
+          path: release-artifacts/cws/*.zip
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30

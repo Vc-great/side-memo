@@ -47,30 +47,33 @@ jobs:
       - name: Unit tests
         run: pnpm test
 
-      - name: Production build
-        run: pnpm build
+      - name: Verify Chrome Web Store build strips manifest.key
+        run: pnpm build:cws && pnpm verify:cws
 
-      - name: Package Chrome extension ZIP
+      - name: Build unpacked Chrome MV3 verification artifact
+        run: pnpm build && pnpm verify:unpacked
+
+      - name: Package unpacked Chrome MV3 ZIP (CI verification)
         run: pnpm zip
 
       - name: Install Playwright Chromium
         run: pnpm exec playwright install --with-deps chromium
 
-      - name: Run E2E smoke & persistence tests
+      - name: Run E2E smoke & persistence tests (isolated mock config)
         run: pnpm test:e2e
 
-      - name: Upload Chrome MV3 unpacked build artifact
+      - name: Upload CI verification unpacked build
         uses: actions/upload-artifact@v4
         with:
-          name: sidememo-chrome-mv3-build
+          name: sidememo-ci-verify-chrome-mv3-unpacked
           path: .output/chrome-mv3
           if-no-files-found: error
           retention-days: 14
 
-      - name: Upload Chrome extension ZIP artifact
+      - name: Upload CI verification ZIP artifact
         uses: actions/upload-artifact@v4
         with:
-          name: sidememo-chrome-mv3-zip
+          name: sidememo-ci-verify-chrome-mv3-zip
           path: .output/*.zip
           include-hidden-files: true
           if-no-files-found: error
