@@ -432,33 +432,21 @@ export class CloudBackupCoordinator {
         });
       }
 
-      // Reconcile local data fingerprint after initial upload completes:
-      // while initial connect is in flight, `connectionStatus` is still `'disconnected'`,
-      // so `notifyLocalDataChanged()` returns early without bumping `localMutationSeq`.
-      let fingerprintChangedDuringUpload = false;
-      try {
-        const postUploadPayload = await this.backupRepo.exportBackup();
-        const postUploadFingerprint = await computePayloadFingerprint(postUploadPayload);
-        fingerprintChangedDuringUpload = postUploadFingerprint !== fingerprint;
-      } catch {
-        // Fail-safe: if post-upload read fails transiently, mark pending to schedule catch-up.
-        fingerprintChangedDuringUpload = true;
-      }
-
       await this.assertSessionUnchanged(session.sessionId);
 
-      const finalState = await this.repository.updateState((latest) => {
-        const hasNewerEdits = latest.localMutationSeq > preSeq || fingerprintChangedDuringUpload;
+      // Persist `connectionStatus: 'connected'` BEFORE running post-connect fingerprint reconciliation.
+      // This closes the R14 race window where a local edit saved between post-upload snapshot read
+      // and state persistence could see `connectionStatus === 'disconnected'` in `notifyLocalDataChanged()`.
+      await this.repository.updateState((latest) => {
+        const hasNewerSeq = latest.localMutationSeq > preSeq;
         return {
           ...createDefaultCloudBackupState(generatedAt),
           connectionStatus: 'connected',
           autoBackupEnabled: true,
           autoBackupPauseReason: null,
           executionStatus: 'idle',
-          pendingChanges: hasNewerEdits,
-          localMutationSeq: hasNewerEdits
-            ? Math.max(latest.localMutationSeq, preSeq + 1)
-            : latest.localMutationSeq,
+          pendingChanges: hasNewerSeq,
+          localMutationSeq: latest.localMutationSeq,
           lastBackedUpMutationSeq: preSeq,
           lastBackedUpFingerprint: fingerprint,
           lastBackupAt: generatedAt,
@@ -472,7 +460,25 @@ export class CloudBackupCoordinator {
         };
       });
 
-      if (finalState.pendingChanges) {
+      // Reuse canonical startup fingerprint reconciliation after `connected` is persisted
+      // so any edit saved during upload or right before persistence is guaranteed to be detected.
+      const finalState = await this.reconcileOnStartup({
+        triggerCatchup: false,
+        expectedSessionId: session.sessionId,
+        expectedAccountId: session.accountId,
+        markPendingOnReadError: true,
+      });
+
+      if (
+        finalState.connectionStatus === 'connected' &&
+        finalState.autoBackupEnabled &&
+        finalState.pendingChanges &&
+        finalState.executionStatus !== 'restoring' &&
+        !isBlockingIssue(finalState.issue) &&
+        (await this.isSessionStillActive(session.sessionId, session.accountId)) &&
+        (await this.readActiveImportLock()) === null &&
+        this.debounceTimer === null
+      ) {
         this.scheduleDebouncedAutoBackup();
       }
 
@@ -627,14 +633,45 @@ export class CloudBackupCoordinator {
    * Detects non-ACID storage gaps via canonical snapshot fingerprint comparison and catches up
    * interrupted/pending backups (Side Panel close/reopen, Chrome restart, SW hibernation).
    */
-  async reconcileOnStartup(options?: { triggerCatchup?: boolean }): Promise<CloudBackupState> {
+  async reconcileOnStartup(options?: {
+    triggerCatchup?: boolean;
+    expectedSessionId?: string;
+    expectedAccountId?: string | null;
+    markPendingOnReadError?: boolean;
+  }): Promise<CloudBackupState> {
     const triggerCatchup = options?.triggerCatchup ?? true;
+    const expectedSessionId = options?.expectedSessionId;
+    const expectedAccountId = options?.expectedAccountId;
+    const markPendingOnReadError = options?.markPendingOnReadError ?? false;
+
+    const isExpectedSessionActive = async (): Promise<boolean> => {
+      if (expectedSessionId === undefined) {
+        return !this.disconnecting;
+      }
+      return this.isSessionStillActive(expectedSessionId, expectedAccountId ?? null);
+    };
+
+    if (!(await isExpectedSessionActive())) {
+      return this.repository.readState();
+    }
+
     const [state, session] = await Promise.all([
       this.repository.readState(),
       this.repository.readSession(),
     ]);
 
     if (state.connectionStatus === 'disconnected') {
+      return state;
+    }
+
+    if (
+      expectedSessionId !== undefined &&
+      (session === null ||
+        session.sessionId !== expectedSessionId ||
+        (expectedAccountId !== undefined &&
+          expectedAccountId !== null &&
+          session.accountId !== expectedAccountId))
+    ) {
       return state;
     }
 
@@ -663,6 +700,9 @@ export class CloudBackupCoordinator {
     if (nextState.executionStatus === 'backing_up') {
       const backupLock = await this.repository.readBackupLock();
       if (backupLock === null || !isCloudBackupLockFresh(backupLock, this.nowFn())) {
+        if (!(await isExpectedSessionActive())) {
+          return this.repository.readState();
+        }
         nextState = await this.repository.updateState((current) => ({
           ...current,
           executionStatus: 'idle',
@@ -672,6 +712,9 @@ export class CloudBackupCoordinator {
     } else if (nextState.executionStatus === 'restoring') {
       const importLock = await this.readActiveImportLock();
       if (importLock === null) {
+        if (!(await isExpectedSessionActive())) {
+          return this.repository.readState();
+        }
         nextState = await this.repository.updateState((current) => ({
           ...current,
           executionStatus: 'idle',
@@ -681,31 +724,82 @@ export class CloudBackupCoordinator {
     }
 
     // Canonical fingerprint reconciliation: catches local saves where pendingChanges update was interrupted
+    // or skipped while `connectionStatus` was still `'disconnected'` during initial connect.
+    const observedFingerprint = nextState.lastBackedUpFingerprint;
     try {
       const localPayload = await this.backupRepo.exportBackup();
       const currentFingerprint = await computePayloadFingerprint(localPayload);
 
+      if (!(await isExpectedSessionActive())) {
+        return this.repository.readState();
+      }
+
       if (
-        nextState.lastBackedUpFingerprint !== null &&
-        currentFingerprint !== nextState.lastBackedUpFingerprint &&
+        observedFingerprint !== null &&
+        currentFingerprint !== observedFingerprint &&
         !nextState.pendingChanges
       ) {
-        nextState = await this.repository.updateState((current) => ({
-          ...current,
-          localMutationSeq: Math.max(current.localMutationSeq, current.lastBackedUpMutationSeq + 1),
-          pendingChanges: true,
-          updatedAt: this.nowIso(),
-        }));
+        nextState = await this.repository.updateState((current) => {
+          if (
+            current.connectionStatus !== 'connected' ||
+            (expectedAccountId !== undefined &&
+              expectedAccountId !== null &&
+              current.accountId !== expectedAccountId) ||
+            current.lastBackedUpFingerprint === null ||
+            current.lastBackedUpFingerprint === currentFingerprint ||
+            current.pendingChanges
+          ) {
+            return current;
+          }
+          return {
+            ...current,
+            localMutationSeq: Math.max(
+              current.localMutationSeq,
+              current.lastBackedUpMutationSeq + 1,
+            ),
+            pendingChanges: true,
+            updatedAt: this.nowIso(),
+          };
+        });
       }
     } catch (error: unknown) {
       console.warn('[SideMemo] 启动数据一致性对账失败：', error);
+      if (
+        markPendingOnReadError &&
+        (await isExpectedSessionActive()) &&
+        !nextState.pendingChanges
+      ) {
+        nextState = await this.repository.updateState((current) => {
+          if (
+            current.connectionStatus !== 'connected' ||
+            (expectedAccountId !== undefined &&
+              expectedAccountId !== null &&
+              current.accountId !== expectedAccountId) ||
+            current.lastBackedUpFingerprint !== observedFingerprint ||
+            current.pendingChanges
+          ) {
+            return current;
+          }
+          return {
+            ...current,
+            localMutationSeq: Math.max(
+              current.localMutationSeq,
+              current.lastBackedUpMutationSeq + 1,
+            ),
+            pendingChanges: true,
+            updatedAt: this.nowIso(),
+          };
+        });
+      }
     }
 
     if (
       triggerCatchup &&
+      (await isExpectedSessionActive()) &&
       nextState.connectionStatus === 'connected' &&
       nextState.autoBackupEnabled &&
       nextState.pendingChanges &&
+      nextState.executionStatus !== 'restoring' &&
       !isBlockingIssue(nextState.issue)
     ) {
       const importLock = await this.readActiveImportLock();

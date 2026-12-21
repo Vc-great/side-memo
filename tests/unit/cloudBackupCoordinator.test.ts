@@ -896,5 +896,204 @@ describe('CloudBackupCoordinator (A01–A18)', () => {
     });
     const finalState = await harness.cloudRepo.readState();
     expect(finalState.pendingChanges).toBe(false);
+    // Local data remains completely intact after transient reconciliation failure
+    const notes = await harness.noteRepo.list();
+    expect(notes.map((n) => n.title)).toContain('容错测试笔记');
+  });
+
+  it('R14 residual race window: detects and catches up local edits made AFTER initial upload completes but BEFORE connected state is persisted', async () => {
+    vi.useFakeTimers();
+    const harness = createHarness({ debounceMs: 5_000 });
+    await harness.noteRepo.create({ title: '初始笔记', content: '首次上传内容' });
+
+    const session: DropboxAuthSession = {
+      sessionId: crypto.randomUUID(),
+      clientId: 'public-app-key-123',
+      accessToken: 'sl.r14-pre-persist-token',
+      refreshToken: 'refresh-r14-pre-persist',
+      expiresAt: Date.now() + 14_400_000,
+      scope: 'files.metadata.read files.content.read files.content.write',
+      accountId: 'dbid:account-A',
+      tokenType: 'bearer',
+      connectedAt: new Date().toISOString(),
+      lastRefreshedAt: null,
+    };
+    harness.server.validAccessTokens.add(session.accessToken);
+    await harness.cloudRepo.saveSession(session);
+
+    const originalUpdateState = harness.cloudRepo.updateState.bind(harness.cloudRepo);
+    let injectedPrePersistEdit = false;
+    let sawDisconnectedBeforePersist = false;
+    let sawUploadCompletedBeforePersist = false;
+
+    vi.spyOn(harness.cloudRepo, 'updateState').mockImplementation(async (updater) => {
+      if (!injectedPrePersistEdit) {
+        injectedPrePersistEdit = true;
+        sawUploadCompletedBeforePersist = harness.server.uploadCalls === 1;
+        const beforePersist = await harness.cloudRepo.readState();
+        sawDisconnectedBeforePersist = beforePersist.connectionStatus === 'disconnected';
+
+        // Deterministically simulate a local edit saved AFTER initial upload finished
+        // and BEFORE `connectionStatus: 'connected'` is persisted.
+        await harness.noteRepo.create({
+          title: '持久化前窗口编辑',
+          content: '上传完成后、connected 落盘前写入的新内容',
+        });
+        // `notifyLocalDataChanged()` sees `connectionStatus === 'disconnected'` and returns early.
+        await harness.coordinator.notifyLocalDataChanged();
+      }
+      return originalUpdateState(updater);
+    });
+
+    const initResult = await harness.coordinator.initializeConnectedSession(session);
+    expect(sawUploadCompletedBeforePersist).toBe(true);
+    expect(sawDisconnectedBeforePersist).toBe(true);
+    expect(initResult.outcome).toBe('initialized');
+    if (initResult.outcome !== 'initialized') {
+      throw new Error('Expected initialized outcome');
+    }
+
+    // Initial upload had only the first note, but post-persist reconcileOnStartup detected the edit
+    expect(harness.server.uploadCalls).toBe(1);
+    expect(harness.server.fileContent).toContain('初始笔记');
+    expect(harness.server.fileContent).not.toContain('持久化前窗口编辑');
+    expect(initResult.state.connectionStatus).toBe('connected');
+    expect(initResult.state.pendingChanges).toBe(true);
+    expect(initResult.state.localMutationSeq).toBeGreaterThan(
+      initResult.state.lastBackedUpMutationSeq,
+    );
+
+    // Debounced catch-up automatically uploads the missed edit with strict rev update (no overwrite)
+    await vi.advanceTimersByTimeAsync(5_500);
+    await vi.waitFor(() => {
+      expect(harness.server.uploadCalls).toBe(2);
+    });
+    expect(harness.server.sawOverwriteMode).toBe(false);
+    expect(harness.server.fileContent).toContain('初始笔记');
+    expect(harness.server.fileContent).toContain('持久化前窗口编辑');
+
+    const finalState = await harness.cloudRepo.readState();
+    expect(finalState.pendingChanges).toBe(false);
+    expect(finalState.lastBackedUpMutationSeq).toBe(finalState.localMutationSeq);
+  });
+
+  it('R14 no-op: does not trigger redundant uploads when no local edits occur during initial connect', async () => {
+    vi.useFakeTimers();
+    const harness = createHarness({ debounceMs: 5_000 });
+    await harness.noteRepo.create({ title: '无新增修改笔记', content: '保持不变' });
+
+    const session: DropboxAuthSession = {
+      sessionId: crypto.randomUUID(),
+      clientId: 'public-app-key-123',
+      accessToken: 'sl.r14-noop-token',
+      refreshToken: 'refresh-r14-noop',
+      expiresAt: Date.now() + 14_400_000,
+      scope: 'files.metadata.read files.content.read files.content.write',
+      accountId: 'dbid:account-A',
+      tokenType: 'bearer',
+      connectedAt: new Date().toISOString(),
+      lastRefreshedAt: null,
+    };
+    harness.server.validAccessTokens.add(session.accessToken);
+    await harness.cloudRepo.saveSession(session);
+
+    const initResult = await harness.coordinator.initializeConnectedSession(session);
+    expect(initResult.outcome).toBe('initialized');
+    if (initResult.outcome !== 'initialized') {
+      throw new Error('Expected initialized outcome');
+    }
+    expect(initResult.state.pendingChanges).toBe(false);
+    expect(harness.server.uploadCalls).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(harness.server.uploadCalls).toBe(1);
+    expect((await harness.cloudRepo.readState()).pendingChanges).toBe(false);
+  });
+
+  it('R14 guards: respects session isolation and auto-backup pause during post-connect reconciliation', async () => {
+    vi.useFakeTimers();
+    const harness = createHarness({ debounceMs: 5_000 });
+    await harness.noteRepo.create({ title: '守卫测试笔记', content: '初始内容' });
+
+    const session: DropboxAuthSession = {
+      sessionId: crypto.randomUUID(),
+      clientId: 'public-app-key-123',
+      accessToken: 'sl.r14-guard-token',
+      refreshToken: 'refresh-r14-guard',
+      expiresAt: Date.now() + 14_400_000,
+      scope: 'files.metadata.read files.content.read files.content.write',
+      accountId: 'dbid:account-A',
+      tokenType: 'bearer',
+      connectedAt: new Date().toISOString(),
+      lastRefreshedAt: null,
+    };
+    harness.server.validAccessTokens.add(session.accessToken);
+    await harness.cloudRepo.saveSession(session);
+
+    const originalExport = harness.backupRepo.exportBackup.bind(harness.backupRepo);
+    let exportCalls = 0;
+    vi.spyOn(harness.backupRepo, 'exportBackup').mockImplementation(async () => {
+      exportCalls += 1;
+      // On the 2nd call (inside post-connect reconcileOnStartup), simulate user pausing auto-backup
+      // and editing locally concurrently.
+      if (exportCalls === 2) {
+        await harness.coordinator.setAutoBackupEnabled(false);
+        await harness.noteRepo.create({ title: '暂停后编辑', content: '不应自动上传' });
+      }
+      return originalExport();
+    });
+
+    const initResult = await harness.coordinator.initializeConnectedSession(session);
+    expect(initResult.outcome).toBe('initialized');
+    if (initResult.outcome !== 'initialized') {
+      throw new Error('Expected initialized outcome');
+    }
+    // Pending changes are still tracked accurately, while auto-backup remains paused
+    expect(initResult.state.autoBackupEnabled).toBe(false);
+    expect(initResult.state.pendingChanges).toBe(true);
+    expect(harness.server.uploadCalls).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(harness.server.uploadCalls).toBe(1);
+  });
+
+  it('R14 disconnect guard: disconnecting during post-connect reconciliation does not clobber disconnected state or upload stale session', async () => {
+    vi.useFakeTimers();
+    const harness = createHarness({ debounceMs: 5_000 });
+    await harness.noteRepo.create({ title: '断开守卫测试', content: '本地数据必须保留' });
+    const session: DropboxAuthSession = {
+      sessionId: crypto.randomUUID(),
+      clientId: 'public-app-key-123',
+      accessToken: 'sl.r14-disconnect-guard-token',
+      refreshToken: 'refresh-r14-disconnect-guard',
+      expiresAt: Date.now() + 14_400_000,
+      scope: 'files.metadata.read files.content.read files.content.write',
+      accountId: 'dbid:account-A',
+      tokenType: 'bearer',
+      connectedAt: new Date().toISOString(),
+      lastRefreshedAt: null,
+    };
+    harness.server.validAccessTokens.add(session.accessToken);
+    await harness.cloudRepo.saveSession(session);
+
+    const originalExport = harness.backupRepo.exportBackup.bind(harness.backupRepo);
+    let exportCalls = 0;
+    vi.spyOn(harness.backupRepo, 'exportBackup').mockImplementation(async () => {
+      exportCalls += 1;
+      if (exportCalls === 2) {
+        await harness.noteRepo.create({ title: '断开前新笔记', content: '不触发旧会话补写' });
+        await harness.coordinator.disconnectDropbox();
+      }
+      return originalExport();
+    });
+
+    await harness.coordinator.initializeConnectedSession(session);
+    expect(exportCalls).toBe(2);
+    expect((await harness.cloudRepo.readState()).connectionStatus).toBe('disconnected');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(harness.server.uploadCalls).toBe(1);
+    expect((await harness.noteRepo.list()).map((n) => n.title)).toEqual(
+      expect.arrayContaining(['断开守卫测试', '断开前新笔记']),
+    );
   });
 });
