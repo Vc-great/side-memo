@@ -14,7 +14,9 @@ interface BuiltManifest {
   manifest_version: number;
   name: string;
   permissions?: string[];
+  optional_permissions?: string[];
   host_permissions?: string[];
+  optional_host_permissions?: string[];
   content_scripts?: unknown[];
   action?: {
     default_title?: string;
@@ -202,7 +204,9 @@ test.describe('SideMemo Phase 2A Chrome Extension E2E Acceptance (A01–A15)', (
     expect(manifest.manifest_version).toBe(3);
     expect(manifest.name).toBe('SideMemo');
     expect([...(manifest.permissions ?? [])].sort()).toEqual(['sidePanel', 'storage']);
+    expect(manifest.optional_permissions).toEqual(['identity']);
     expect(manifest.host_permissions).toBeUndefined();
+    expect(manifest.optional_host_permissions).toBeUndefined();
     expect(manifest.content_scripts).toBeUndefined();
     expect(manifest.action?.default_popup).toBeUndefined();
     expect(manifest.side_panel?.default_path).toBe('sidepanel.html');

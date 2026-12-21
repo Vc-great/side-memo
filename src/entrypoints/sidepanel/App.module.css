@@ -298,8 +298,63 @@
 .footerStatus {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   min-width: 0;
+}
+
+.statusSeparator {
+  color: var(--sm-border);
+  user-select: none;
+}
+
+.cloudStatusTag,
+.cloudStatusBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--sm-font-size-secondary);
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.cloudStatusBtn {
+  border: none;
+  background: transparent;
+  padding: 1px 5px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+
+.cloudStatusBtn:hover {
+  background-color: var(--sm-bg);
+}
+
+.cloudStatusBtn:focus-visible {
+  outline: 2px solid var(--sm-accent);
+  outline-offset: 1px;
+}
+
+.cloudStatusOk {
+  color: #389e0d;
+}
+
+.cloudStatusSyncing {
+  color: var(--sm-accent);
+}
+
+.cloudStatusPending {
+  color: var(--sm-text-muted);
+}
+
+.cloudStatusPaused,
+.cloudStatusWarning {
+  color: #d48806;
+}
+
+.cloudStatusError {
+  color: #cf1322;
 }
 
 .statusSaved {

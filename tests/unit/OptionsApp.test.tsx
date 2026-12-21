@@ -43,8 +43,9 @@ describe('Options App', () => {
 
     expect(screen.getByRole('heading', { name: 'SideMemo 设置' })).toBeInTheDocument();
     expect(screen.getByTestId('options-subtitle')).toHaveTextContent(
-      '本地数据管理、备份恢复与存储诊断',
+      '云端备份、本地数据管理与存储诊断',
     );
+    expect(screen.getByTestId('options-cloud-backup-card')).toBeInTheDocument();
     expect(screen.getByTestId('options-backup-card')).toBeInTheDocument();
     expect(screen.getByTestId('backup-export-btn')).toBeInTheDocument();
     expect(screen.getByTestId('backup-import-btn')).toBeInTheDocument();

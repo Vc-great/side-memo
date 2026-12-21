@@ -2,6 +2,7 @@ import {
   ArrowLeftOutlined,
   CheckCircleOutlined,
   CheckOutlined,
+  CloudOutlined,
   CodeOutlined,
   CopyOutlined,
   DeleteOutlined,
@@ -10,10 +11,12 @@ import {
   FileAddOutlined,
   FolderOutlined,
   MoreOutlined,
+  PauseCircleOutlined,
   PushpinFilled,
   PushpinOutlined,
   SettingOutlined,
   SyncOutlined,
+  WarningOutlined,
 } from '@ant-design/icons';
 import {
   Alert,
@@ -28,9 +31,19 @@ import {
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { browser } from 'wxt/browser';
 import { BrandMark } from '@/components/BrandMark';
+import { cloudBackupCoordinator } from '@/features/cloudBackup/cloudBackupCoordinator';
 import type { MarkdownEditorHandle } from '@/features/editor/MarkdownEditor';
 import { FileTreePanel } from '@/features/tree/FileTreePanel';
 import { MoveNoteModal } from '@/features/tree/TreeModals';
+import {
+  createDefaultCloudBackupState,
+  deriveSidePanelCloudStatus,
+  type CloudBackupState,
+} from '@/schemas/cloudBackup';
+import {
+  subscribeCloudBackupState,
+  subscribeSidePanelDraftFlushRequests,
+} from '@/services/cloudBackupBridge';
 import { subscribeWorkspaceImportSync } from '@/services/workspaceImportSync';
 import { UnsavedDraftError, useWorkspaceStore } from '@/stores/workspaceStore';
 import { copyMarkdownToClipboard } from '@/utils/clipboard';
@@ -84,6 +97,9 @@ export default function App() {
 
   const [moveModalOpen, setMoveModalOpen] = useState(false);
   const [copiedState, setCopiedState] = useState<CopiedState | null>(null);
+  const [cloudBackupState, setCloudBackupState] = useState<CloudBackupState>(() =>
+    createDefaultCloudBackupState(),
+  );
 
   const editorHandleRef = useRef<MarkdownEditorHandle | null>(null);
   const copyFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -91,6 +107,58 @@ export default function App() {
   useEffect(() => {
     void initialize();
   }, [initialize]);
+
+  // Phase 2B: startup cloud backup reconciliation (Side Panel reopen / Chrome restart catch-up)
+  // and cross-page draft flush responder for manual "Backup Now" / takeover in Options.
+  useEffect(() => {
+    let cancelled = false;
+    void cloudBackupCoordinator
+      .reconcileOnStartup({ triggerCatchup: true })
+      .then((reconciled) => {
+        if (!cancelled) {
+          setCloudBackupState(reconciled);
+        }
+      })
+      .catch(() => undefined);
+
+    const unsubscribeCloudState = subscribeCloudBackupState((nextState) => {
+      if (!cancelled) {
+        setCloudBackupState(nextState);
+      }
+    });
+
+    const unsubscribeFlushRequests = subscribeSidePanelDraftFlushRequests(async () => {
+      const state = useWorkspaceStore.getState();
+      if (state.externalImportInProgress || state.importSyncError !== null) {
+        return {
+          ok: false,
+          error: '侧边栏当前处于外部导入锁定状态，请先完成同步后再备份。',
+        };
+      }
+      if (state.activeNoteId !== null && editorHandleRef.current) {
+        const liveMarkdown = editorHandleRef.current.getLatestMarkdown();
+        const baseNote = state.notes.find((item) => item.id === state.activeNoteId);
+        const currentContent = state.drafts[state.activeNoteId]?.content ?? baseNote?.content;
+        if (currentContent !== undefined && liveMarkdown !== currentContent) {
+          state.updateActiveDraft({ content: liveMarkdown });
+        }
+      }
+      const flushed = await state.flushAllNotes();
+      if (!flushed) {
+        return {
+          ok: false,
+          error: '侧边栏存在未能保存成功的笔记草稿，请先在侧边栏重试保存后再执行备份。',
+        };
+      }
+      return { ok: true };
+    });
+
+    return () => {
+      cancelled = true;
+      unsubscribeCloudState();
+      unsubscribeFlushRequests();
+    };
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -372,6 +440,11 @@ export default function App() {
       ]
     : [];
 
+  const cloudStatus = useMemo(
+    () => deriveSidePanelCloudStatus(cloudBackupState),
+    [cloudBackupState],
+  );
+
   const renderSaveStatus = () => {
     if (externalImportInProgress) {
       return (
@@ -393,6 +466,8 @@ export default function App() {
       return <span>本地优先 · 自动保存</span>;
     }
 
+    const localPrefix = cloudStatus !== null ? '本地' : '';
+
     switch (activeSaveStatus) {
       case 'saving':
         return (
@@ -401,22 +476,103 @@ export default function App() {
           </span>
         );
       case 'dirty':
-        return <span className={styles.statusDirty}>未保存修改</span>;
+        return <span className={styles.statusDirty}>{localPrefix}未保存修改</span>;
       case 'saved':
         return (
           <span className={styles.statusSaved}>
-            <CheckCircleOutlined /> 已保存
+            <CheckCircleOutlined /> {localPrefix}已保存
           </span>
         );
       case 'error':
         return (
           <span className={styles.statusError}>
-            <ExclamationCircleOutlined /> 保存失败
+            <ExclamationCircleOutlined /> {localPrefix}保存失败
           </span>
         );
       default:
-        return <span>已保存</span>;
+        return <span>{localPrefix}已保存</span>;
     }
+  };
+
+  const renderCloudBackupStatus = () => {
+    if (cloudStatus === null) {
+      return null;
+    }
+
+    let icon: React.ReactNode;
+    let className: string | undefined;
+    switch (cloudStatus.kind) {
+      case 'backing_up':
+        icon = <SyncOutlined spin />;
+        className = styles.cloudStatusSyncing;
+        break;
+      case 'pending':
+        icon = <CloudOutlined />;
+        className = styles.cloudStatusPending;
+        break;
+      case 'paused':
+        icon = <PauseCircleOutlined />;
+        className = styles.cloudStatusPaused;
+        break;
+      case 'reauth_required':
+        icon = <WarningOutlined />;
+        className = styles.cloudStatusWarning;
+        break;
+      case 'conflict':
+      case 'failed':
+        icon = <ExclamationCircleOutlined />;
+        className = styles.cloudStatusError;
+        break;
+      case 'backed_up':
+      default:
+        icon = <CloudOutlined />;
+        className = styles.cloudStatusOk;
+        break;
+    }
+
+    const content = (
+      <>
+        {icon}
+        <span>{cloudStatus.label}</span>
+      </>
+    );
+
+    return (
+      <>
+        <span className={styles.statusSeparator} aria-hidden="true">
+          ·
+        </span>
+        <Tooltip
+          title={
+            cloudStatus.actionable
+              ? `${cloudStatus.detail}（点击前往设置处理）`
+              : cloudStatus.detail
+          }
+          mouseEnterDelay={0.2}
+        >
+          {cloudStatus.actionable ? (
+            <button
+              type="button"
+              className={`${styles.cloudStatusBtn} ${className}`}
+              onClick={handleOpenOptions}
+              data-testid="cloud-backup-status"
+              data-cloud-status={cloudStatus.kind}
+              aria-label={`云端备份状态：${cloudStatus.label}，前往设置处理`}
+            >
+              {content}
+            </button>
+          ) : (
+            <span
+              className={`${styles.cloudStatusTag} ${className}`}
+              data-testid="cloud-backup-status"
+              data-cloud-status={cloudStatus.kind}
+            >
+              {content}
+            </span>
+          )}
+        </Tooltip>
+      </>
+    );
   };
 
   const currentCharCount = activeDraft ? activeDraft.content.length : 0;
@@ -679,6 +835,7 @@ export default function App() {
               重试
             </Button>
           )}
+          {renderCloudBackupStatus()}
         </div>
 
         <div className={styles.footerStats}>

@@ -1,6 +1,6 @@
-# SideMemo 系统架构说明（Phase 2A）
+# SideMemo 系统架构说明（Phase 2B V1）
 
-本文档说明 SideMemo 在 Phase 2A 阶段的系统架构、Chrome Manifest V3 入口职责、笔记工作区状态与自动保存链路、Milkdown Crepe 编辑器集成边界、本地存储与备份模型，以及面向 Phase 2B 多设备同步的前置数据结构设计。
+本文档说明 SideMemo 在 Phase 2A + Phase 2B V1 阶段的系统架构、Chrome Manifest V3 入口职责、笔记工作区状态与自动保存链路、Milkdown Crepe 编辑器集成边界、本地存储与备份模型，以及 Dropbox 云端备份与恢复架构。
 
 ---
 
@@ -47,7 +47,7 @@ flowchart TB
 - **构建与打包**：WXT 管理 `src/entrypoints/` 入口识别、自动生成 MV3 `manifest.json`，输出开发构建 `.output/chrome-mv3-dev`、生产构建 `.output/chrome-mv3` 与安装包 `.output/side-memo-<version>-chrome.zip`。
 - **状态与校验**：Zustand v5（`src/stores/workspaceStore.ts`）管理工作区状态与内存草稿；Zod v4（`src/schemas/notes.ts`）作为所有持久化实体与备份信封的单一运行时校验契约。
 - **界面与样式**：React 19 + Ant Design v6（默认主题算法 `theme.defaultAlgorithm` + `zh_CN` 简体中文）+ CSS Modules（原生 CSS Grid / Flexbox / Media Queries）。统一视觉规范为 UI 正文 `14px`、编辑器正文 `15–16px`（`--crepe-base-font-size: 15px`）、辅助文字 `13px`、卡片标题 `15–16px`、页面标题 `18px`、默认控件高度 `32px`。
-- **权限边界**：严格保持最小权限——仅声明 `sidePanel` 与 `storage`，无 `host_permissions`、无 `content_scripts`、无 `tabs` / `scripting` / `contextMenus`。
+- **权限边界**：严格保持最小权限——默认仅声明 `sidePanel` 与 `storage`，仅在用户主动连接 Dropbox 时按需申请 `optional_permissions: ["identity"]`，保持零 `host_permissions`、零 `content_scripts`、零 `tabs` / `scripting` / `contextMenus`。
 
 ---
 
@@ -127,28 +127,31 @@ SideMemo 采用**严格二级文件树模型**，兼顾窄侧边栏可读性与�
 
 所有本地持久化读写均经由 `src/repositories/storageClient.ts`（封装 `wxt/browser` 的 `browser.storage.local`），严禁在 UI 中直接操作原始存储 API。
 
-| 键 / 前缀                           | 对应仓储 / 服务            | 用途                                                           |
-| ----------------------------------- | -------------------------- | -------------------------------------------------------------- |
-| `sidememo:v1:folders:<uuid>`        | `folderRepository`         | 一级文件夹独立记录，修改单个目录不影响其他键                   |
-| `sidememo:v1:notes:<uuid>`          | `noteRepository`           | 笔记独立记录，自动保存仅写单键，避免全量写放大                 |
-| `sidememo:v1:meta:schema`           | `workspacePrefsRepository` | 存储结构元信息（`schemaVersion: 1`）                           |
-| `sidememo:v1:meta:import-lock`      | `workspaceImportSync`      | 跨页面导入独占锁与心跳租约记录，防止并发导入并维持长导入锁定   |
-| `sidememo:v1:meta:import-sync`      | `workspaceImportSync`      | 跨页面导入完成同步标记，驱动所有打开的 Side Panel 自动重载数据 |
-| `sidememo:v1:meta:replace-recovery` | `backupRepository`         | 覆盖导入持久化恢复快照与阶段状态，支持中断/回滚失败后的恢复    |
-| `sidememo:v1:prefs:workspace`       | `workspacePrefsRepository` | 目录展开状态（`expandedFolderIds`）与上次打开笔记              |
-| `sidememo:phase1:probe:`            | `storageProbeRepository`   | Phase 1 历史诊断探针命名空间，与正式业务键物理隔离             |
+| 键 / 前缀                           | 对应仓储 / 服务            | 用途                                                                  |
+| ----------------------------------- | -------------------------- | --------------------------------------------------------------------- |
+| `sidememo:v1:folders:<uuid>`        | `folderRepository`         | 一级文件夹独立记录，修改单个目录不影响其他键                          |
+| `sidememo:v1:notes:<uuid>`          | `noteRepository`           | 笔记独立记录，自动保存仅写单键，避免全量写放大                        |
+| `sidememo:v1:meta:schema`           | `workspacePrefsRepository` | 存储结构元信息（`schemaVersion: 1`）                                  |
+| `sidememo:v1:meta:import-lock`      | `workspaceImportSync`      | 跨页面导入独占锁与心跳租约记录，防止并发导入并维持长导入锁定          |
+| `sidememo:v1:meta:import-sync`      | `workspaceImportSync`      | 跨页面导入完成同步标记，驱动所有打开的 Side Panel 自动重载数据        |
+| `sidememo:v1:meta:replace-recovery` | `backupRepository`         | 覆盖导入持久化恢复快照与阶段状态，支持中断/回滚失败后的恢复           |
+| `sidememo:v1:prefs:workspace`       | `workspacePrefsRepository` | 目录展开状态（`expandedFolderIds`）与上次打开笔记                     |
+| `sidememo:v1:cloud:device-id`       | `cloudBackupRepository`    | 本机安装实例稳定 UUID，用于标识云端备份来源设备                       |
+| `sidememo:v1:cloud:dropbox:session` | `cloudBackupRepository`    | Dropbox OAuth Token 与会话隔离 ID（严禁导出、同步或 UI 暴露）         |
+| `sidememo:v1:cloud:dropbox:state`   | `cloudBackupRepository`    | 多维度云端备份状态（连接态、自动开关、待备份标记、指纹、`rev`、异常） |
+| `sidememo:v1:cloud:backup-lock`     | `cloudBackupRepository`    | 跨页面云端备份写入租约锁（配合 `navigator.locks` 严格串行）           |
+| `sidememo:phase1:probe:`            | `storageProbeRepository`   | Phase 1 历史诊断探针命名空间，与正式业务键物理隔离                    |
 
 - **严格前缀白名单**：`StorageClient.clearByPrefix` 校验正则 `/^sidememo:[a-z0-9_-]+(?::[a-z0-9_-]+)*:$/`，拒绝根前缀、空串、通配符或非 `sidememo:` 键前缀；覆盖导入仅清理 `sidememo:v1:folders:` 与 `sidememo:v1:notes:`，绝不触碰 `prefs`、`meta` 或 `probe` 数据。
 - **防御性读取**：单条记录若因外部异常损坏，`safeParse` 仅输出 `console.warn` 并跳过损坏项，保证其余数据正常加载。
 
-### 5.2 Phase 2B 多设备云同步就绪性（本次保持 100% 本地离线）
+### 5.2 Phase 2B V1 Dropbox 云端备份与恢复架构
 
-虽然 Phase 2A 严格保持 100% 本地离线、零网络请求，但持久化数据结构已为下一阶段 **Phase 2B（优先评估 GitHub 私有数据仓库作为用户自主掌控的同步后端）** 完成前置设计：
+Phase 2B V1 在保持本地优先不变的前提下，通过 `src/features/cloudBackup/` 落地单主设备自动云端备份与手动恢复：
 
-- **稳定全局主键（`UUID`）**：目录重命名、笔记移动或从回收站恢复均不改变 `id`，跨设备合并无主键冲突。
-- **软删除墓碑（`deletedAt`）**：删除目录与笔记默认保留 ISO 8601 删除时间戳，便于后续增量同步传播删除意图，避免已删内容在多端“复活”。
-- **单调修订号（`revision`）与时间戳（`updatedAt`）**：每次持久化变更自动递增 `revision`，天然支持变更检测、合并择优与冲突副本生成（当前合并导入已复用该版本比较逻辑）。
-- **独立实体分键**：本地单实体键与远端单文件/单对象粒度可直接映射，降低增量同步复杂度。
+- **OAuth 2.0 + PKCE（S256）与零 `host_permissions`**：复用 T1 已验证的 `chrome.identity.launchWebAuthFlow()` + `chrome.identity.getRedirectURL()` 公开客户端流程，零 `client_secret`、零自建后端；Dropbox 仅授予 App Folder 最小 Scopes（`files.metadata.read`、`files.content.read`、`files.content.write`），Singleflight + Web Lock 统一刷新短期 Access Token。
+- **独立云端备份信封与 `rev` 条件写入**：固定写入 `/sidememo-backup-v1.json`（`CloudBackupEnvelopeSchema`，含 `formatVersion`、`app`、`sourceDeviceId`、`generatedAt` 与复用的 `BackupPayloadSchema`）。更新严格采用 `WriteMode.update(expectedRev)` + `autorename: false` + `strict_conflict: true`，遇 HTTP 409 立即停止自动写入并交由用户显式恢复或接管。
+- **防漏同步对账与恢复隔离**：除业务写入后持久化 `localMutationSeq` 与 `pendingChanges` 外，每次打开 Side Panel / Options 均执行规范化 SHA-256 指纹对账以弥补 `chrome.storage.local` 非跨键 ACID 边界；云端恢复复用 `workspaceImportSync` 与 `backupRepository` 独占锁与恢复快照机制，恢复期间禁止自动备份，恢复成功后保持自动备份暂停等待用户确认。
 
 ---
 
