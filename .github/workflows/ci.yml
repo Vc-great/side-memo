@@ -53,8 +53,8 @@ jobs:
       - name: Build unpacked Chrome MV3 verification artifact
         run: pnpm build && pnpm verify:unpacked
 
-      - name: Package unpacked Chrome MV3 ZIP (CI verification)
-        run: pnpm zip
+      - name: Package & verify unpacked Chrome MV3 ZIP (CI verification)
+        run: pnpm zip && node scripts/verify-release-build.mjs --target=unpacked --zip
 
       - name: Install Playwright Chromium
         run: pnpm exec playwright install --with-deps chromium
