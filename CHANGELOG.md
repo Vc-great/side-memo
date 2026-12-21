@@ -4,7 +4,7 @@
 
 ## [Unreleased]
 
-> 计划随 `v0.2.0` 正式发布（待发布工程 PR 合并后单独提交版本 PR 并打 `v0.2.0` Tag）。
+## [0.2.0] - 2026-12-21
 
 ### 新功能
 
@@ -16,7 +16,7 @@
 
 ### 发布与工程
 
-- **GitHub Release 自动化发布工程**
+- **GitHub Release 自动化发布工程**（PR #6）
   - 完善 `.github/workflows/release.yml` 为双 Job 最小权限发布流水线：构建校验（`contents: read`）与 Release 草稿创建（`contents: write`）职责分离。
   - 新增 `scripts/release-automation.mjs`，强制校验合法 SemVer Tag、`package.json` 版本、双包 Manifest 版本及 `main` 分支祖先提交关系。
   - 严格隔离并标准化命名正式产物：`side-memo-v{version}-unpacked.zip`、`side-memo-v{version}-cws.zip` 与 `SHA256SUMS.txt`。
