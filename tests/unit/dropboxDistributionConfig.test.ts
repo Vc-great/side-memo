@@ -147,14 +147,14 @@ describe('Dropbox public distribution & Extension ID configuration (R01, R03, R0
   });
 });
 
-function createMinimalZipBuffer(files: Record<string, string>, compress = true): Buffer {
+function createMinimalZipBuffer(files: Record<string, string | Buffer>, compress = true): Buffer {
   const localParts: Buffer[] = [];
   const centralParts: Buffer[] = [];
   let offset = 0;
 
-  for (const [name, text] of Object.entries(files)) {
+  for (const [name, content] of Object.entries(files)) {
     const nameBuf = Buffer.from(name, 'utf-8');
-    const rawBuf = Buffer.from(text, 'utf-8');
+    const rawBuf = Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf-8');
     const dataBuf = compress ? zlib.deflateRawSync(rawBuf) : rawBuf;
     const method = compress ? 8 : 0;
 
@@ -199,7 +199,40 @@ describe('Release artifact & ZIP direct verification (R15)', () => {
     name: 'SideMemo',
     permissions: ['sidePanel', 'storage'],
     optional_permissions: ['identity'],
+    icons: {
+      16: 'icon/16.png',
+      24: 'icon/24.png',
+      32: 'icon/32.png',
+      48: 'icon/48.png',
+      128: 'icon/128.png',
+    },
+    action: {
+      default_title: '打开 SideMemo',
+      default_icon: {
+        16: 'icon/16.png',
+        24: 'icon/24.png',
+        32: 'icon/32.png',
+      },
+    },
   };
+
+  function readCanonicalIconFiles(): Record<string, Buffer> {
+    const iconFiles: Record<string, Buffer> = {};
+    for (const size of ['16', '24', '32', '48', '128']) {
+      iconFiles[`icon/${size}.png`] = fs.readFileSync(
+        path.resolve(process.cwd(), `public/icon/${size}.png`),
+      );
+    }
+    return iconFiles;
+  }
+
+  function writeCanonicalIconsToDir(targetDir: string) {
+    const iconDir = path.join(targetDir, 'icon');
+    fs.mkdirSync(iconDir, { recursive: true });
+    for (const [relPath, buf] of Object.entries(readCanonicalIconFiles())) {
+      fs.writeFileSync(path.join(targetDir, relPath), buf);
+    }
+  }
 
   it('fails when compiled JS bundle does not contain the expected public Dropbox App Key', () => {
     const entries = new Map<string, string>([
@@ -209,11 +242,13 @@ describe('Release artifact & ZIP direct verification (R15)', () => {
       ],
       ['chunks/options.js', 'console.log("built without app key");'],
     ]);
+    const binaryEntries = new Map<string, Buffer>(Object.entries(readCanonicalIconFiles()));
 
     expect(() =>
       verifyArtifactEntries({
         artifactLabel: 'chrome-mv3',
         entries,
+        binaryEntries,
         target: 'unpacked',
         requireRelease: true,
         expectedAppKey: DEFAULT_DROPBOX_APP_KEY,
@@ -228,6 +263,8 @@ describe('Release artifact & ZIP direct verification (R15)', () => {
     try {
       const unpackedDir = path.join(tmpDir, 'chrome-mv3');
       fs.mkdirSync(path.join(unpackedDir, 'chunks'), { recursive: true });
+      writeCanonicalIconsToDir(unpackedDir);
+      const canonicalIcons = readCanonicalIconFiles();
 
       const manifestStr = JSON.stringify({
         ...validManifestBase,
@@ -244,6 +281,7 @@ describe('Release artifact & ZIP direct verification (R15)', () => {
         createMinimalZipBuffer({
           'manifest.json': manifestStr,
           'chunks/options.js': bundleStr,
+          ...canonicalIcons,
         }),
       );
 
@@ -256,8 +294,10 @@ describe('Release artifact & ZIP direct verification (R15)', () => {
       });
       expect(passReport.status).toBe('PASS');
       expect(passReport.bundledAppKeyVerified).toBe(true);
+      expect(passReport.iconsVerified).toBe(true);
       expect(passReport.zipVerified).toBe(true);
       expect(passReport.zipBundledAppKeyVerified).toBe(true);
+      expect(passReport.zipIconsVerified).toBe(true);
       expect(passReport.derivedExtensionId).toBe(OFFICIAL_EXTENSION_ID);
 
       // Stale/tampered ZIP missing App Key in JS bundle must fail even though unpacked dir is valid
@@ -267,6 +307,7 @@ describe('Release artifact & ZIP direct verification (R15)', () => {
         createMinimalZipBuffer({
           'manifest.json': manifestStr,
           'chunks/options.js': 'const APP_KEY = "";',
+          ...canonicalIcons,
         }),
       );
       expect(() =>
@@ -282,6 +323,7 @@ describe('Release artifact & ZIP direct verification (R15)', () => {
       // CWS ZIP containing manifest.key must fail directly
       const cwsDir = path.join(tmpDir, 'chrome-mv3-cws');
       fs.mkdirSync(path.join(cwsDir, 'chunks'), { recursive: true });
+      writeCanonicalIconsToDir(cwsDir);
       fs.writeFileSync(path.join(cwsDir, 'manifest.json'), JSON.stringify(validManifestBase));
       fs.writeFileSync(path.join(cwsDir, 'chunks/options.js'), bundleStr);
 
