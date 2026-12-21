@@ -39,13 +39,16 @@ SideMemo 是一个轻量级、本地优先（Local-first）的开源 Chrome 侧�
 
 ## 快速使用（普通用户）
 
-1. 在 Chrome 中安装正式发布的 SideMemo 扩展（Chrome Web Store 安装，或加载正式发布包中的 `.output/chrome-mv3` 目录）。
+1. 在 Chrome 中安装正式发布的 SideMemo 扩展：
+   - **Chrome Web Store 安装**（推荐），或
+   - 从 [GitHub Releases](https://github.com/Vc-great/side-memo/releases) 下载 **`side-memo-v{version}-unpacked.zip`**（解压后在 `chrome://extensions/` 开启开发者模式并加载解压目录；**请勿**下载 GitHub 自动生成的 `Source code (zip)`）。
 2. 将 **SideMemo** 固定到浏览器工具栏，点击图标打开侧边栏即可离线开始记录笔记。
 3. 如需开启 **Dropbox 云端备份**（可选）：
    - 点击侧边栏顶栏的 **设置** 图标打开设置页面；
    - 在「云端备份」卡片点击 **「连接 Dropbox」**；
    - 在弹出的 Dropbox 官方页面完成登录与授权，自动返回 SideMemo 即可完成初始化并开启自动备份。
    - **普通用户无需**注册 Dropbox Developer App、填写 App Key、配置 Redirect URI、创建 `.env.local`、重新构建扩展或安装 Dropbox 桌面客户端。
+4. **后续升级保留本地数据**：通过 GitHub Release 安装包更新时，先在设置页导出 JSON 备份，再下载新版本 `side-memo-v{version}-unpacked.zip` 覆盖原解压目录并在 `chrome://extensions/` 点击刷新即可（固定 Extension ID 保持本地数据不丢失）。详见 [正式发布与版本管理指南](docs/guides/release-guide.md)。
 
 ## 本地开发（开发者）
 
@@ -119,14 +122,23 @@ side-memo/
 ├── tests/
 │   ├── unit/                  # Vitest 单元测试
 │   └── e2e/                   # Playwright 真实扩展产物 E2E 测试
+├── scripts/
+│   ├── verify-release-build.mjs # 正式构建与 ZIP 产物校验脚本（权限、Extension ID、版本与零泄露）
+│   └── release-automation.mjs   # 发布校验、产物隔离、SHA-256 与 GitHub Release 草稿幂等脚本
 ├── docs/
-│   ├── architecture.md        # 系统架构与 MV3 设计说明
-│   ├── roadmap.md             # 分阶段开发路线
-│   ├── design/                # 阶段产品与技术设计文档
-│   └── reports/               # 阶段验收报告与多宽度实测截图
-├── .github/workflows/ci.yml   # GitHub Actions CI 工作流
-├── AGENTS.md                  # AI Agent 与协作者工程规范
-└── wxt.config.ts              # WXT 与 Manifest V3 配置
+│   ├── architecture.md          # 系统架构与 MV3 设计说明
+│   ├── roadmap.md               # 分阶段开发路线
+│   ├── design/                  # 阶段产品与技术设计文档
+│   ├── guides/                  # 开发配置与正式发布操作指南
+│   └── reports/                 # 阶段验收报告与多宽度实测截图
+├── .github/
+│   ├── release.yml              # GitHub 原生 Release Notes 分类配置
+│   └── workflows/
+│       ├── ci.yml               # 日常 CI 质量与 E2E 验证工作流
+│       └── release.yml          # 正式发布构建与 GitHub Release 草稿工作流
+├── CHANGELOG.md                 # 轻量级版本更新记录
+├── AGENTS.md                    # AI Agent 与协作者工程规范
+└── wxt.config.ts                # WXT 与 Manifest V3 配置
 ```
 
 ## 文档导航
@@ -137,6 +149,8 @@ side-memo/
 - [Phase 2B 产品与技术设计文档](docs/design/phase-2b-product-design.md)
 - [开发与 Agent 协作规范](AGENTS.md)
 - [Dropbox 开发与发布配置指南](docs/guides/dropbox-release-setup.md)
+- [正式发布与版本管理指南](docs/guides/release-guide.md)
+- [版本更新记录（CHANGELOG）](CHANGELOG.md)
 - [Phase 1 验收报告](docs/reports/phase-1-acceptance.md)
 - [Phase 2A 验收报告](docs/reports/phase-2a-acceptance.md)
 - [Phase 2B T1 Dropbox 技术验证报告](docs/reports/phase-2b-t1-dropbox-spike.md)
