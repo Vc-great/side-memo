@@ -4,11 +4,18 @@ import path from 'node:path';
 import { chromium, type BrowserContext } from '@playwright/test';
 import { expect, EXTENSION_PATH, test } from './fixtures';
 
+import {
+  DEFAULT_EXTENSION_PUBLIC_KEY,
+  OFFICIAL_DROPBOX_REDIRECT_URI,
+  OFFICIAL_EXTENSION_ID,
+} from '../../src/features/cloudBackup/publicAppConfig';
+
 const SCREENSHOT_DIR = path.resolve(process.cwd(), 'test-results/screenshots/phase-2b');
 const RESPONSIVE_WIDTHS = [320, 400, 600, 900, 1200, 1600] as const;
 
 interface BuiltManifest {
   manifest_version: number;
+  key?: string;
   permissions?: string[];
   optional_permissions?: string[];
   host_permissions?: string[];
@@ -302,6 +309,9 @@ test.describe('Phase 2B V1 — Dropbox Cloud Backup Real MV3 Extension E2E (Prot
     const manifest = JSON.parse(manifestRaw) as BuiltManifest;
 
     expect(manifest.manifest_version).toBe(3);
+    expect(manifest.key).toBe(DEFAULT_EXTENSION_PUBLIC_KEY);
+    expect(extensionId).toBe(OFFICIAL_EXTENSION_ID);
+    expect(`https://${extensionId}.chromiumapp.org/`).toBe(OFFICIAL_DROPBOX_REDIRECT_URI);
     expect([...(manifest.permissions ?? [])].sort()).toEqual(['sidePanel', 'storage']);
     expect(manifest.optional_permissions).toEqual(['identity']);
     expect(manifest.host_permissions).toBeUndefined();
