@@ -13,6 +13,8 @@ const PASTE_SHORTCUT = process.platform === 'darwin' ? 'Meta+v' : 'Control+v';
 interface BuiltManifest {
   manifest_version: number;
   name: string;
+  minimum_chrome_version?: string;
+  icons?: Record<string, string>;
   permissions?: string[];
   optional_permissions?: string[];
   host_permissions?: string[];
@@ -20,6 +22,7 @@ interface BuiltManifest {
   content_scripts?: unknown[];
   action?: {
     default_title?: string;
+    default_icon?: Record<string, string>;
     default_popup?: string;
   };
   side_panel?: {
@@ -203,6 +206,19 @@ test.describe('SideMemo Phase 2A Chrome Extension E2E Acceptance (A01–A15)', (
 
     expect(manifest.manifest_version).toBe(3);
     expect(manifest.name).toBe('SideMemo');
+    expect(manifest.minimum_chrome_version).toBe('116');
+    expect(manifest.icons).toEqual({
+      '16': 'icon/16.png',
+      '24': 'icon/24.png',
+      '32': 'icon/32.png',
+      '48': 'icon/48.png',
+      '128': 'icon/128.png',
+    });
+    expect(manifest.action?.default_icon).toEqual({
+      '16': 'icon/16.png',
+      '24': 'icon/24.png',
+      '32': 'icon/32.png',
+    });
     expect([...(manifest.permissions ?? [])].sort()).toEqual(['sidePanel', 'storage']);
     expect(manifest.optional_permissions).toEqual(['identity']);
     expect(manifest.host_permissions).toBeUndefined();
@@ -228,6 +244,71 @@ test.describe('SideMemo Phase 2A Chrome Extension E2E Acceptance (A01–A15)', (
     });
 
     expect(behavior.openPanelOnActionClick).toBe(true);
+  });
+
+  test('Test 1B — Extension management icon, page favicons, unified BrandMark, and privacy policy entry', async ({
+    context,
+    extensionId,
+  }) => {
+    const extPage = await context.newPage();
+    await extPage.goto('chrome://extensions/', { waitUntil: 'networkidle' });
+    await extPage.waitForTimeout(800);
+
+    const extIconState = await extPage.evaluate((targetId) => {
+      const mgr = document.querySelector('extensions-manager');
+      const itemList = mgr?.shadowRoot?.querySelector('extensions-item-list');
+      const items = Array.from(itemList?.shadowRoot?.querySelectorAll('extensions-item') ?? []);
+      const target = items.find((el) => el.getAttribute('id') === targetId);
+      const img = target?.shadowRoot?.querySelector('#icon') as HTMLImageElement | null;
+      return {
+        found: Boolean(target),
+        complete: Boolean(img?.complete),
+        naturalWidth: img?.naturalWidth ?? 0,
+        naturalHeight: img?.naturalHeight ?? 0,
+      };
+    }, extensionId);
+
+    expect(extIconState.found).toBe(true);
+    expect(extIconState.complete).toBe(true);
+    expect(extIconState.naturalWidth).toBeGreaterThanOrEqual(48);
+    expect(extIconState.naturalHeight).toBeGreaterThanOrEqual(48);
+    await extPage.close();
+
+    for (const pageName of ['sidepanel.html', 'options.html'] as const) {
+      const page = await context.newPage();
+      const monitors = attachSafetyMonitors(page);
+      await page.goto(`chrome-extension://${extensionId}/${pageName}`, {
+        waitUntil: 'networkidle',
+      });
+
+      const faviconHrefs = await page.evaluate(() =>
+        Array.from(document.querySelectorAll('link[rel="icon"]')).map((el) =>
+          el.getAttribute('href'),
+        ),
+      );
+      expect(faviconHrefs).toContain('/favicon.svg');
+      expect(faviconHrefs).toContain('/icon/32.png');
+
+      const brandImg = page.locator('img[alt="SideMemo 图标"]').first();
+      await expect(brandImg).toBeVisible();
+      const loaded = await brandImg.evaluate((el) => {
+        const img = el as HTMLImageElement;
+        return img.complete && img.naturalWidth > 0;
+      });
+      expect(loaded).toBe(true);
+
+      if (pageName === 'options.html') {
+        const privacyLink = page.getByTestId('options-privacy-policy-link');
+        await expect(privacyLink).toBeVisible();
+        await expect(privacyLink).toHaveAttribute(
+          'href',
+          'https://github.com/Vc-great/side-memo/blob/main/PRIVACY.md',
+        );
+      }
+
+      monitors.assertClean();
+      await page.close();
+    }
   });
 
   test('Test 2 — Two-level tree, folder/note CRUD, move, pin, non-empty folder delete & trash restore (A02, A03, A04, A11)', async ({

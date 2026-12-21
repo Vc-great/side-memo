@@ -7,13 +7,18 @@ import zlib from 'node:zlib';
 
 const DEFAULT_OUTPUT_DIR = path.resolve(process.cwd(), '.output/chrome-mv3');
 const DEFAULT_OUTPUT_ROOT = path.resolve(process.cwd(), '.output');
+const DEFAULT_CANONICAL_ICON_DIR = path.resolve(process.cwd(), 'public/icon');
 const PUBLIC_CONFIG_PATH = path.resolve(
   process.cwd(),
   'src/features/cloudBackup/publicAppConfig.ts',
 );
 
-const TEXT_FILE_PATTERN = /\.(js|mjs|json|html|css)$/i;
+const TEXT_FILE_PATTERN = /\.(js|mjs|json|html|css|svg)$/i;
 const JS_BUNDLE_PATTERN = /\.(js|mjs)$/i;
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+export const REQUIRED_MANIFEST_ICON_SIZES = ['16', '24', '32', '48', '128'];
+export const REQUIRED_ACTION_ICON_SIZES = ['16', '24', '32'];
 
 export const FORBIDDEN_BUNDLE_PATTERNS = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
@@ -21,6 +26,168 @@ export const FORBIDDEN_BUNDLE_PATTERNS = [
   /DROPBOX_APP_SECRET/,
   /client_secret\s*[:=]\s*['"][^'"]+['"]/,
 ];
+
+function getPngChannelCount(colorType) {
+  switch (colorType) {
+    case 0:
+      return 1; // Grayscale
+    case 2:
+      return 3; // Truecolor (RGB)
+    case 3:
+      return 1; // Indexed-color
+    case 4:
+      return 2; // Grayscale + alpha
+    case 6:
+      return 4; // Truecolor + alpha (RGBA)
+    default:
+      return null;
+  }
+}
+
+/**
+ * Pure Node PNG decoder & integrity validator (zero external dependencies).
+ * Verifies PNG signature, all chunk CRC-32 checksums, IHDR metadata, IEND terminator,
+ * and actually inflates concatenated IDAT streams to confirm the image is decodable.
+ */
+export function parseAndValidatePng(buffer, label = 'image.png') {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 33) {
+    throw new Error(`[${label}] Invalid PNG: buffer is empty or truncated.`);
+  }
+  if (!buffer.subarray(0, 8).equals(PNG_SIGNATURE)) {
+    throw new Error(`[${label}] Invalid PNG: signature header does not match PNG specification.`);
+  }
+
+  let pos = 8;
+  let ihdr = null;
+  let sawIend = false;
+  const idatChunks = [];
+
+  while (pos < buffer.length) {
+    if (pos + 12 > buffer.length) {
+      throw new Error(`[${label}] Invalid PNG: truncated chunk header at byte offset ${pos}.`);
+    }
+    const chunkLen = buffer.readUInt32BE(pos);
+    const chunkType = buffer.subarray(pos + 4, pos + 8).toString('ascii');
+    const dataStart = pos + 8;
+    const dataEnd = dataStart + chunkLen;
+    const crcOffset = dataEnd;
+
+    if (crcOffset + 4 > buffer.length) {
+      throw new Error(
+        `[${label}] Invalid PNG: truncated chunk "${chunkType}" at byte offset ${pos}.`,
+      );
+    }
+
+    const expectedCrc = buffer.readUInt32BE(crcOffset);
+    const actualCrc = zlib.crc32(buffer.subarray(pos + 4, dataEnd)) >>> 0;
+    if (actualCrc !== expectedCrc) {
+      throw new Error(
+        `[${label}] Corrupted PNG: CRC mismatch in "${chunkType}" chunk (expected 0x${expectedCrc.toString(16)}, got 0x${actualCrc.toString(16)}).`,
+      );
+    }
+
+    const chunkData = buffer.subarray(dataStart, dataEnd);
+
+    if (ihdr === null) {
+      if (chunkType !== 'IHDR' || chunkLen !== 13) {
+        throw new Error(
+          `[${label}] Invalid PNG: first chunk must be 13-byte IHDR, got "${chunkType}" (${chunkLen} bytes).`,
+        );
+      }
+      const width = chunkData.readUInt32BE(0);
+      const height = chunkData.readUInt32BE(4);
+      const bitDepth = chunkData[8];
+      const colorType = chunkData[9];
+      const compressionMethod = chunkData[10];
+      const filterMethod = chunkData[11];
+      const interlaceMethod = chunkData[12];
+
+      if (width === 0 || height === 0) {
+        throw new Error(`[${label}] Invalid PNG: dimensions must be > 0 (got ${width}x${height}).`);
+      }
+      if (compressionMethod !== 0 || filterMethod !== 0) {
+        throw new Error(
+          `[${label}] Invalid PNG: unsupported compression (${compressionMethod}) or filter (${filterMethod}) method.`,
+        );
+      }
+      const channels = getPngChannelCount(colorType);
+      if (channels === null) {
+        throw new Error(`[${label}] Invalid PNG: unsupported colorType (${colorType}).`);
+      }
+      if (![1, 2, 4, 8, 16].includes(bitDepth)) {
+        throw new Error(`[${label}] Invalid PNG: unsupported bitDepth (${bitDepth}).`);
+      }
+
+      ihdr = { width, height, bitDepth, colorType, channels, interlaceMethod };
+    } else if (chunkType === 'IDAT') {
+      idatChunks.push(chunkData);
+    } else if (chunkType === 'IEND') {
+      if (chunkLen !== 0) {
+        throw new Error(`[${label}] Invalid PNG: IEND chunk must have length 0.`);
+      }
+      sawIend = true;
+      break;
+    }
+
+    pos = crcOffset + 4;
+  }
+
+  if (!ihdr) {
+    throw new Error(`[${label}] Invalid PNG: missing IHDR chunk.`);
+  }
+  if (!sawIend) {
+    throw new Error(`[${label}] Invalid PNG: missing IEND terminator chunk.`);
+  }
+  if (idatChunks.length === 0) {
+    throw new Error(`[${label}] Invalid PNG: missing IDAT image data chunks.`);
+  }
+
+  let inflated;
+  try {
+    inflated = zlib.inflateSync(Buffer.concat(idatChunks));
+  } catch (error) {
+    throw new Error(
+      `[${label}] Corrupted PNG: failed to decompress IDAT stream (${error instanceof Error ? error.message : String(error)}).`,
+      { cause: error },
+    );
+  }
+
+  if (ihdr.interlaceMethod === 0) {
+    const scanlineBytes = 1 + Math.ceil((ihdr.width * ihdr.channels * ihdr.bitDepth) / 8);
+    const expectedDecodedBytes = ihdr.height * scanlineBytes;
+    if (inflated.length !== expectedDecodedBytes) {
+      throw new Error(
+        `[${label}] Corrupted PNG: decoded pixel stream length (${inflated.length}) does not match expected ${expectedDecodedBytes} bytes for ${ihdr.width}x${ihdr.height}.`,
+      );
+    }
+  } else if (inflated.length === 0) {
+    throw new Error(`[${label}] Corrupted PNG: empty interlaced IDAT stream.`);
+  }
+
+  return {
+    width: ihdr.width,
+    height: ihdr.height,
+    bitDepth: ihdr.bitDepth,
+    colorType: ihdr.colorType,
+    sha256: crypto.createHash('sha256').update(buffer).digest('hex'),
+  };
+}
+
+function normalizeArtifactRelativePath(rawPath, label) {
+  if (typeof rawPath !== 'string' || rawPath.trim().length === 0) {
+    throw new Error(`[${label}] Icon path must be a non-empty string.`);
+  }
+  const normalized = rawPath.trim().replace(/^\/+/, '').replace(/^\.\//, '');
+  if (
+    normalized.length === 0 ||
+    normalized.includes('..') ||
+    normalized.includes('\\') ||
+    path.isAbsolute(normalized)
+  ) {
+    throw new Error(`[${label}] Unsafe or invalid relative icon path: "${rawPath}".`);
+  }
+  return normalized;
+}
 
 export function deriveChromeExtensionIdFromBase64PublicKey(base64PublicKey) {
   const der = Buffer.from(base64PublicKey, 'base64');
@@ -47,27 +214,36 @@ export function readOfficialExtensionIdFromSource(configPath = PUBLIC_CONFIG_PAT
   return match ? match[1] : '';
 }
 
-function collectTextEntriesFromDir(dir, rootDir = dir) {
-  const entries = new Map();
+function collectArtifactEntriesFromDir(dir, rootDir = dir) {
+  const textEntries = new Map();
+  const binaryEntries = new Map();
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const fullPath = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      for (const [rel, content] of collectTextEntriesFromDir(fullPath, rootDir)) {
-        entries.set(rel, content);
+      const child = collectArtifactEntriesFromDir(fullPath, rootDir);
+      for (const [rel, content] of child.textEntries) {
+        textEntries.set(rel, content);
       }
-    } else if (TEXT_FILE_PATTERN.test(entry.name)) {
+      for (const [rel, buf] of child.binaryEntries) {
+        binaryEntries.set(rel, buf);
+      }
+    } else {
       const relPath = path.relative(rootDir, fullPath).split(path.sep).join('/');
-      entries.set(relPath, fs.readFileSync(fullPath, 'utf-8'));
+      const buf = fs.readFileSync(fullPath);
+      binaryEntries.set(relPath, buf);
+      if (TEXT_FILE_PATTERN.test(entry.name)) {
+        textEntries.set(relPath, buf.toString('utf-8'));
+      }
     }
   }
-  return entries;
+  return { textEntries, binaryEntries };
 }
 
 /**
  * Pure Node ZIP reader (using built-in `zlib.inflateRawSync`, zero external dependencies)
- * that extracts all UTF-8 text entries (manifest.json, JS chunks, HTML, CSS) from a ZIP buffer.
+ * that extracts all files (both UTF-8 text and binary assets such as PNG icons) from a ZIP archive.
  */
-export function readZipTextEntries(zipPath) {
+export function readZipAllEntries(zipPath) {
   const buf = fs.readFileSync(zipPath);
   // Locate End of Central Directory (EOCD) signature 0x06054b50 from end of file
   const minEocdOffset = Math.max(0, buf.length - 65557);
@@ -84,7 +260,8 @@ export function readZipTextEntries(zipPath) {
 
   const totalEntries = buf.readUInt16LE(eocdOffset + 10);
   const centralDirOffset = buf.readUInt32LE(eocdOffset + 16);
-  const entries = new Map();
+  const textEntries = new Map();
+  const binaryEntries = new Map();
 
   let offset = centralDirOffset;
   for (let i = 0; i < totalEntries; i += 1) {
@@ -101,7 +278,7 @@ export function readZipTextEntries(zipPath) {
 
     offset += 46 + fileNameLength + extraLength + commentLength;
 
-    if (fileName.endsWith('/') || !TEXT_FILE_PATTERN.test(fileName)) {
+    if (fileName.endsWith('/')) {
       continue;
     }
 
@@ -115,7 +292,7 @@ export function readZipTextEntries(zipPath) {
 
     let rawData;
     if (compressionMethod === 0) {
-      rawData = compressedData;
+      rawData = Buffer.from(compressedData);
     } else if (compressionMethod === 8) {
       rawData = zlib.inflateRawSync(compressedData);
     } else {
@@ -123,21 +300,160 @@ export function readZipTextEntries(zipPath) {
         `Unsupported ZIP compression method (${compressionMethod}) for "${fileName}" in ${zipPath}`,
       );
     }
-    entries.set(fileName, rawData.toString('utf-8'));
+    binaryEntries.set(fileName, rawData);
+    if (TEXT_FILE_PATTERN.test(fileName)) {
+      textEntries.set(fileName, rawData.toString('utf-8'));
+    }
   }
 
-  return entries;
+  return { textEntries, binaryEntries };
+}
+
+export function readZipTextEntries(zipPath) {
+  return readZipAllEntries(zipPath).textEntries;
+}
+
+function verifyManifestIcons({ artifactLabel, manifest, binaryEntries, textEntries }) {
+  const iconsMap = manifest.icons;
+  if (!iconsMap || typeof iconsMap !== 'object' || Array.isArray(iconsMap)) {
+    throw new Error(`[${artifactLabel}] manifest.icons must be explicitly configured.`);
+  }
+
+  for (const requiredSize of REQUIRED_MANIFEST_ICON_SIZES) {
+    if (!(requiredSize in iconsMap)) {
+      throw new Error(
+        `[${artifactLabel}] manifest.icons is missing required size "${requiredSize}".`,
+      );
+    }
+  }
+
+  const actionIconMap = manifest.action?.default_icon;
+  if (!actionIconMap || typeof actionIconMap !== 'object' || Array.isArray(actionIconMap)) {
+    throw new Error(
+      `[${artifactLabel}] manifest.action.default_icon must be explicitly configured as a size map.`,
+    );
+  }
+
+  for (const requiredSize of REQUIRED_ACTION_ICON_SIZES) {
+    if (!(requiredSize in actionIconMap)) {
+      throw new Error(
+        `[${artifactLabel}] manifest.action.default_icon is missing required size "${requiredSize}".`,
+      );
+    }
+  }
+
+  const verifiedIcons = {};
+
+  const validateIconMap = (mapObj, fieldName) => {
+    for (const [sizeKey, rawIconPath] of Object.entries(mapObj)) {
+      if (!/^\d+$/.test(sizeKey)) {
+        throw new Error(
+          `[${artifactLabel}] ${fieldName} has non-numeric icon size key "${sizeKey}".`,
+        );
+      }
+      const expectedSize = Number(sizeKey);
+      const relPath = normalizeArtifactRelativePath(
+        rawIconPath,
+        `${artifactLabel}:${fieldName}[${sizeKey}]`,
+      );
+      if (!relPath.toLowerCase().endsWith('.png')) {
+        throw new Error(
+          `[${artifactLabel}] ${fieldName}[${sizeKey}] must reference a .png icon file (got "${relPath}").`,
+        );
+      }
+
+      if (verifiedIcons[sizeKey] && verifiedIcons[sizeKey].path !== relPath) {
+        throw new Error(
+          `[${artifactLabel}] ${fieldName}[${sizeKey}] ("${relPath}") does not match manifest.icons[${sizeKey}] ("${verifiedIcons[sizeKey].path}").`,
+        );
+      }
+
+      const fileBuf = binaryEntries.get(relPath);
+      if (!fileBuf) {
+        throw new Error(
+          `[${artifactLabel}] Icon file "${relPath}" declared by ${fieldName}[${sizeKey}] does not exist in artifact.`,
+        );
+      }
+
+      const decoded = parseAndValidatePng(fileBuf, `${artifactLabel}:${relPath}`);
+      if (decoded.width !== expectedSize || decoded.height !== expectedSize) {
+        throw new Error(
+          `[${artifactLabel}] Icon "${relPath}" declared for size ${expectedSize}x${expectedSize} actually has dimensions ${decoded.width}x${decoded.height}.`,
+        );
+      }
+
+      verifiedIcons[sizeKey] = {
+        path: relPath,
+        width: decoded.width,
+        height: decoded.height,
+        sha256: decoded.sha256,
+      };
+    }
+  };
+
+  validateIconMap(iconsMap, 'manifest.icons');
+  validateIconMap(actionIconMap, 'manifest.action.default_icon');
+
+  // Verify HTML entrypoints declare valid favicons pointing to files that exist in the artifact
+  for (const htmlFile of ['options.html', 'sidepanel.html']) {
+    const htmlContent = textEntries.get(htmlFile);
+    if (!htmlContent) {
+      continue;
+    }
+    const iconLinkMatches = [...htmlContent.matchAll(/<link\b[^>]*rel=["']icon["'][^>]*>/gi)];
+    if (iconLinkMatches.length === 0) {
+      throw new Error(`[${artifactLabel}] ${htmlFile} is missing a <link rel="icon"> favicon.`);
+    }
+    for (const match of iconLinkMatches) {
+      const hrefMatch = match[0].match(/href=["']([^"']+)["']/i);
+      if (!hrefMatch) {
+        throw new Error(`[${artifactLabel}] ${htmlFile} has a <link rel="icon"> without href.`);
+      }
+      const relHref = normalizeArtifactRelativePath(hrefMatch[1], `${artifactLabel}:${htmlFile}`);
+      if (!binaryEntries.has(relHref)) {
+        throw new Error(
+          `[${artifactLabel}] Favicon "${relHref}" referenced by ${htmlFile} does not exist in artifact.`,
+        );
+      }
+    }
+  }
+
+  return verifiedIcons;
+}
+
+function verifyCanonicalBrandIcons(artifactLabel, verifiedIcons, canonicalIconDir) {
+  if (!canonicalIconDir || !fs.existsSync(canonicalIconDir)) {
+    return;
+  }
+  for (const sizeKey of REQUIRED_MANIFEST_ICON_SIZES) {
+    const builtIcon = verifiedIcons[sizeKey];
+    const canonicalPath = path.join(canonicalIconDir, `${sizeKey}.png`);
+    if (!fs.existsSync(canonicalPath)) {
+      throw new Error(
+        `[${artifactLabel}] Canonical brand icon missing at ${canonicalPath}; run "pnpm icons:generate".`,
+      );
+    }
+    const canonicalBuf = fs.readFileSync(canonicalPath);
+    const canonicalSha = crypto.createHash('sha256').update(canonicalBuf).digest('hex');
+    if (!builtIcon || builtIcon.sha256 !== canonicalSha) {
+      throw new Error(
+        `[${artifactLabel}] Built icon "${builtIcon?.path ?? `icon/${sizeKey}.png`}" does not match canonical brand asset ${path.relative(process.cwd(), canonicalPath)}.`,
+      );
+    }
+  }
 }
 
 export function verifyArtifactEntries({
   artifactLabel,
   entries,
+  binaryEntries = new Map(),
   target,
   requireRelease,
   expectedAppKey,
   expectedPublicKeyOverride,
   officialExtensionId,
   expectedVersion = '',
+  canonicalIconDir = null,
 }) {
   const manifestRaw = entries.get('manifest.json');
   if (!manifestRaw) {
@@ -175,7 +491,16 @@ export function verifyArtifactEntries({
     );
   }
 
-  // 2. Distribution-specific manifest.key & derived Extension ID checks
+  // 2. Icon & brand asset integrity gate
+  const verifiedIcons = verifyManifestIcons({
+    artifactLabel,
+    manifest,
+    binaryEntries,
+    textEntries: entries,
+  });
+  verifyCanonicalBrandIcons(artifactLabel, verifiedIcons, canonicalIconDir);
+
+  // 3. Distribution-specific manifest.key & derived Extension ID checks
   let derivedExtensionId = null;
 
   if (target === 'cws') {
@@ -213,7 +538,7 @@ export function verifyArtifactEntries({
     }
   }
 
-  // 3. Direct verification of expected public Dropbox App Key inside compiled JS bundles
+  // 4. Direct verification of expected public Dropbox App Key inside compiled JS bundles
   if (requireRelease && !expectedAppKey) {
     throw new Error(
       `[${artifactLabel}] Release verification failed: Dropbox public App Key is missing (neither WXT_DROPBOX_APP_KEY nor DEFAULT_DROPBOX_APP_KEY is configured).`,
@@ -250,6 +575,8 @@ export function verifyArtifactEntries({
     redirectUri: derivedExtensionId ? `https://${derivedExtensionId}.chromiumapp.org/` : null,
     bundledAppKeyVerified: Boolean(expectedAppKey && bundledAppKeyFiles.length > 0),
     bundledAppKeyFiles,
+    iconsVerified: true,
+    verifiedIcons,
     scannedFiles: entries.size,
   };
 }
@@ -276,6 +603,7 @@ export function verifyBuildArtifacts({
   expectedVersion = '',
   env = process.env,
   configPath = PUBLIC_CONFIG_PATH,
+  canonicalIconDir = DEFAULT_CANONICAL_ICON_DIR,
 }) {
   if (!fs.existsSync(path.join(outputDir, 'manifest.json'))) {
     throw new Error(`Built manifest not found at ${path.join(outputDir, 'manifest.json')}.`);
@@ -287,16 +615,18 @@ export function verifyBuildArtifacts({
   const expectedPublicKeyOverride = env.WXT_EXTENSION_PUBLIC_KEY?.trim() ?? '';
   const officialExtensionId = readOfficialExtensionIdFromSource(configPath);
 
-  const unpackedEntries = collectTextEntriesFromDir(outputDir);
+  const unpacked = collectArtifactEntriesFromDir(outputDir);
   const unpackedResult = verifyArtifactEntries({
     artifactLabel: path.basename(outputDir),
-    entries: unpackedEntries,
+    entries: unpacked.textEntries,
+    binaryEntries: unpacked.binaryEntries,
     target,
     requireRelease,
     expectedAppKey,
     expectedPublicKeyOverride,
     officialExtensionId,
     expectedVersion,
+    canonicalIconDir,
   });
 
   let zipResult = null;
@@ -304,16 +634,18 @@ export function verifyBuildArtifacts({
     if (!fs.existsSync(zipPath)) {
       throw new Error(`Expected Chrome extension ZIP not found at ${zipPath}.`);
     }
-    const zipEntries = readZipTextEntries(zipPath);
+    const zip = readZipAllEntries(zipPath);
     zipResult = verifyArtifactEntries({
       artifactLabel: path.basename(zipPath),
-      entries: zipEntries,
+      entries: zip.textEntries,
+      binaryEntries: zip.binaryEntries,
       target,
       requireRelease,
       expectedAppKey,
       expectedPublicKeyOverride,
       officialExtensionId,
       expectedVersion,
+      canonicalIconDir,
     });
 
     if (
@@ -324,6 +656,12 @@ export function verifyBuildArtifacts({
     ) {
       throw new Error(
         `ZIP artifact (${path.basename(zipPath)}) manifest version / key / Extension ID does not match unpacked build (${path.basename(outputDir)}).`,
+      );
+    }
+
+    if (JSON.stringify(zipResult.verifiedIcons) !== JSON.stringify(unpackedResult.verifiedIcons)) {
+      throw new Error(
+        `ZIP artifact (${path.basename(zipPath)}) icon assets do not match unpacked build (${path.basename(outputDir)}).`,
       );
     }
   }
@@ -344,6 +682,8 @@ export function verifyBuildArtifacts({
         : 'unconfigured',
     bundledAppKeyVerified: unpackedResult.bundledAppKeyVerified,
     bundledAppKeyFiles: unpackedResult.bundledAppKeyFiles,
+    iconsVerified: unpackedResult.iconsVerified,
+    verifiedIcons: unpackedResult.verifiedIcons,
     scannedFiles: unpackedResult.scannedFiles,
     zipVerified: Boolean(zipResult),
     ...(zipResult
@@ -351,6 +691,7 @@ export function verifyBuildArtifacts({
           zipFile: path.basename(zipPath),
           zipBundledAppKeyVerified: zipResult.bundledAppKeyVerified,
           zipBundledAppKeyFiles: zipResult.bundledAppKeyFiles,
+          zipIconsVerified: zipResult.iconsVerified,
           zipScannedFiles: zipResult.scannedFiles,
         }
       : {}),

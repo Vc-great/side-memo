@@ -22,6 +22,7 @@
     "zip:release:cws": "WXT_DISTRIBUTION_TARGET=cws WXT_REQUIRE_RELEASE_CONFIG=true wxt zip && node scripts/verify-release-build.mjs --target=cws --require-release --zip",
     "verify:unpacked": "node scripts/verify-release-build.mjs --target=unpacked",
     "verify:cws": "node scripts/verify-release-build.mjs --target=cws",
+    "icons:generate": "node scripts/generate-brand-assets.mjs",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

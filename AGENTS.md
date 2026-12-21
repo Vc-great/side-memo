@@ -92,6 +92,10 @@ SideMemo 采用单仓库、按职责分层的 WXT + React + TypeScript 架构，
   - 严格区分日常 CI（`ci.yml`）、手动构建（`release.yml` + `workflow_dispatch`，仅生成 Artifacts 不创建 Release）与正式发布 CD（`release.yml` + 合法 `vX.Y.Z` Tag）。
   - 正式发布必须验证 Tag 格式、`package.json` 版本、unpacked/CWS 双产物 `manifest.version` 完全一致，且目标提交属于 `origin/main` 历史；两种 ZIP（`side-memo-v{version}-unpacked.zip` 与 `side-memo-v{version}-cws.zip`）必须独立清理构建并生成校验 `SHA256SUMS.txt`。
   - `.github/workflows/release.yml` 遵循最小权限原则，仅在所有质量门禁与构建校验通过后的 `publish-release-draft` Job 授予 `contents: write`，且**仅自动创建/幂等更新 GitHub Release 草稿**，正式对外发布与 Chrome Web Store 提审均由维护者人工确认执行；严禁覆盖已发布的 Release，严禁自动移动、删除或重建已有版本 Tag。完整步骤见 `docs/guides/release-guide.md`。
+- **统一品牌资源与上架素材规范**：
+  - `assets/brand/sidememo-logo.svg` 是 SideMemo 唯一的品牌 Logo 设计源文件。更新品牌图标时仅修改该 SVG 并执行 `pnpm icons:generate`，统一衍生 `public/icon/{16,24,32,48,128}.png`、`public/favicon.svg` 与 `store/chrome-web-store/icons/store-icon-128.png`；`BrandMark.tsx` 与 `README.md` 直接引用该 SVG，严禁独立手改派生 PNG。
+  - `wxt.config.ts` 必须同时显式声明 `manifest.icons`（`16/24/32/48/128`）、`action.default_icon`（`16/24/32`）与 `minimum_chrome_version`，且 `sidepanel/index.html` 与 `options/index.html` 必须显式声明 Favicon；发布构建门禁（`scripts/verify-release-build.mjs`）会自动校验解压产物与 ZIP 中的图标存在性、PNG CRC/IDAT 可解码性、实际像素尺寸及与规范品牌资源的一致性，失败即阻断构建。
+  - Chrome Web Store 上架素材统一存放在 `store/chrome-web-store/`，与 `docs/reports/screenshots/` 中的开发阶段验收截图保持物理分离；所有隐私声明（`PRIVACY.md`、`store/chrome-web-store/listing-zh-CN.md`、Options 入口）必须严格忠于真实代码行为，严禁虚构未实现的加密或商店链接。
 
 ## 8. 工程纪律与范围控制
 

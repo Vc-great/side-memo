@@ -176,6 +176,14 @@ describe('Release automation validation, isolation & GitHub Release draft lifecy
     try {
       const unpackedDir = path.join(tmpDir, 'chrome-mv3');
       fs.mkdirSync(path.join(unpackedDir, 'chunks'), { recursive: true });
+      fs.mkdirSync(path.join(unpackedDir, 'icon'), { recursive: true });
+
+      const iconFiles: Record<string, Buffer> = {};
+      for (const size of ['16', '24', '32', '48', '128']) {
+        const buf = fs.readFileSync(path.resolve(process.cwd(), `public/icon/${size}.png`));
+        iconFiles[`icon/${size}.png`] = buf;
+        fs.writeFileSync(path.join(unpackedDir, `icon/${size}.png`), buf);
+      }
 
       const manifestObj = {
         manifest_version: 3,
@@ -183,6 +191,21 @@ describe('Release automation validation, isolation & GitHub Release draft lifecy
         version: '0.1.0',
         permissions: ['sidePanel', 'storage'],
         optional_permissions: ['identity'],
+        icons: {
+          16: 'icon/16.png',
+          24: 'icon/24.png',
+          32: 'icon/32.png',
+          48: 'icon/48.png',
+          128: 'icon/128.png',
+        },
+        action: {
+          default_title: '打开 SideMemo',
+          default_icon: {
+            16: 'icon/16.png',
+            24: 'icon/24.png',
+            32: 'icon/32.png',
+          },
+        },
         key: DEFAULT_EXTENSION_PUBLIC_KEY,
       };
       const manifestStr = JSON.stringify(manifestObj);
@@ -197,6 +220,7 @@ describe('Release automation validation, isolation & GitHub Release draft lifecy
         createMinimalZipBuffer({
           'manifest.json': manifestStr,
           'chunks/options.js': bundleStr,
+          ...iconFiles,
         }),
       );
 
@@ -232,6 +256,7 @@ describe('Release automation validation, isolation & GitHub Release draft lifecy
         createMinimalZipBuffer({
           'manifest.json': JSON.stringify({ ...manifestObj, version: '0.0.9' }),
           'chunks/options.js': bundleStr,
+          ...iconFiles,
         }),
       );
       expect(() =>
