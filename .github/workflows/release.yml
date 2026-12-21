@@ -11,13 +11,20 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   release-packages:
     name: Build & Verify Distributable Chrome MV3 Packages
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      is_tag_release: ${{ steps.context.outputs.is_tag_release }}
+      version: ${{ steps.context.outputs.version }}
+      tag: ${{ steps.context.outputs.tag }}
+      commit_sha: ${{ steps.context.outputs.commit_sha }}
     env:
       # Optional Repository Variables override built-in public defaults in publicAppConfig.ts.
       # Release build MUST fail if neither Repository Variable nor DEFAULT_DROPBOX_APP_KEY is set.
@@ -27,6 +34,16 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch main branch ref for tag ancestry verification
+        if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
+        run: git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+
+      - name: Validate release trigger, SemVer version & main ancestry
+        id: context
+        run: node scripts/release-automation.mjs validate-context
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -43,17 +60,39 @@ jobs:
       - name: Quality gates (lint, format, typecheck, unit tests)
         run: pnpm lint && pnpm format:check && pnpm typecheck && pnpm test
 
-      - name: Build & verify Chrome Web Store release ZIP (no manifest.key)
+      - name: Build, isolate & verify Chrome Web Store release ZIP (no manifest.key)
         run: |
+          rm -rf .output release-artifacts/assets
           pnpm zip:release:cws
-          mkdir -p release-artifacts/cws
-          cp .output/*.zip release-artifacts/cws/
+          node scripts/release-automation.mjs stage-zip \
+            --target=cws \
+            --version="${{ steps.context.outputs.version }}" \
+            --staging-dir=release-artifacts/assets
+          node scripts/verify-release-build.mjs \
+            --target=cws \
+            --require-release \
+            --expected-version="${{ steps.context.outputs.version }}" \
+            --zip="release-artifacts/assets/side-memo-v${{ steps.context.outputs.version }}-cws.zip"
 
-      - name: Build & verify unpacked developer-mode release package (pinned Extension ID)
+      - name: Build, isolate & verify unpacked developer-mode release package (pinned Extension ID)
         run: |
+          rm -rf .output
           pnpm zip:release:unpacked
-          mkdir -p release-artifacts/unpacked-zip
-          cp .output/*.zip release-artifacts/unpacked-zip/
+          node scripts/release-automation.mjs stage-zip \
+            --target=unpacked \
+            --version="${{ steps.context.outputs.version }}" \
+            --staging-dir=release-artifacts/assets
+          node scripts/verify-release-build.mjs \
+            --target=unpacked \
+            --require-release \
+            --expected-version="${{ steps.context.outputs.version }}" \
+            --zip="release-artifacts/assets/side-memo-v${{ steps.context.outputs.version }}-unpacked.zip"
+
+      - name: Generate & verify SHA256SUMS.txt
+        run: |
+          node scripts/release-automation.mjs generate-checksums \
+            --version="${{ steps.context.outputs.version }}" \
+            --assets-dir=release-artifacts/assets
 
       - name: Upload formal unpacked release directory
         uses: actions/upload-artifact@v4
@@ -67,8 +106,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: sidememo-release-unpacked-zip
-          path: release-artifacts/unpacked-zip/*.zip
-          include-hidden-files: true
+          path: release-artifacts/assets/side-memo-v${{ steps.context.outputs.version }}-unpacked.zip
           if-no-files-found: error
           retention-days: 30
 
@@ -76,7 +114,63 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: sidememo-release-cws-zip
-          path: release-artifacts/cws/*.zip
-          include-hidden-files: true
+          path: release-artifacts/assets/side-memo-v${{ steps.context.outputs.version }}-cws.zip
           if-no-files-found: error
           retention-days: 30
+
+      - name: Upload SHA256SUMS.txt
+        uses: actions/upload-artifact@v4
+        with:
+          name: sidememo-release-checksums
+          path: release-artifacts/assets/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload bundled release assets for draft publishing
+        uses: actions/upload-artifact@v4
+        with:
+          name: sidememo-release-assets
+          path: release-artifacts/assets
+          if-no-files-found: error
+          retention-days: 30
+
+  publish-release-draft:
+    name: Create or Update GitHub Release Draft
+    needs: [release-packages]
+    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') && needs.release-packages.outputs.is_tag_release == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download verified release assets
+        uses: actions/download-artifact@v4
+        with:
+          name: sidememo-release-assets
+          path: release-artifacts/assets
+
+      - name: Verify downloaded release assets against SHA256SUMS.txt
+        run: |
+          node scripts/release-automation.mjs verify-checksums \
+            --version="${{ needs.release-packages.outputs.version }}" \
+            --assets-dir=release-artifacts/assets
+
+      - name: Create or update GitHub Release draft (idempotent)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/release-automation.mjs publish-draft \
+            --repo="${{ github.repository }}" \
+            --tag="${{ needs.release-packages.outputs.tag }}" \
+            --version="${{ needs.release-packages.outputs.version }}" \
+            --sha="${{ needs.release-packages.outputs.commit_sha }}" \
+            --assets-dir=release-artifacts/assets

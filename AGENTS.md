@@ -82,11 +82,16 @@ SideMemo 采用单仓库、按职责分层的 WXT + React + TypeScript 架构，
   - 自动化测试需覆盖 Manifest 权限断言、Service Worker 注册、二级文件树与编辑器核心流程、自动保存与跨重载/SW 重启持久化、备份导出导入、响应式宽度与连续拖拽缩放检查、零外部网络请求审计。
 - **诚实报告边界**：对于自动化环境无法覆盖的真实桌面浏览器或操作系统原生交互（如点击 Chrome 原生工具栏图标打开系统级侧边栏容器、真实操作系统物理中文输入法候选窗与打字手感），必须如实标记为 `BLOCKED` 或 `待人工验收` 并提供清晰的人工验收步骤，**严禁伪造 PASS**。
 
-## 7. Git 与 PR 工作规范
+## 7. Git、PR 与正式发布规范
 
-- 所有改动必须在独立功能分支（如 `feat/...`、`fix/...`、`docs/...`）开发，**禁止直接向 `main` 分支推送或直接合并**。
+- 所有改动必须在独立功能分支（如 `feat/...`、`fix/...`、`docs/...`、`release/...`）开发，**禁止直接向 `main` 分支推送或直接合并**。
 - 提交信息应简洁清晰，按逻辑拆分提交（如 `chore:`、`feat:`、`test:`、`docs:`、`ci:`）。
-- PR 合并前须保证 GitHub Actions CI 全绿，并经过人工 Review 确认。
+- PR 合并前须保证 GitHub Actions CI（`.github/workflows/ci.yml`）全绿，并经过人工 Review 确认。
+- **版本管理与正式发布（CD）**：
+  - 采用严格 SemVer（`MAJOR.MINOR.PATCH`），以 `package.json` 的 `version` 为唯一版本来源；严禁发布工作流自动修改源码版本号，版本升级必须通过独立版本 PR 合并至 `main` 后再由维护者打附注 Tag（`vX.Y.Z`）。
+  - 严格区分日常 CI（`ci.yml`）、手动构建（`release.yml` + `workflow_dispatch`，仅生成 Artifacts 不创建 Release）与正式发布 CD（`release.yml` + 合法 `vX.Y.Z` Tag）。
+  - 正式发布必须验证 Tag 格式、`package.json` 版本、unpacked/CWS 双产物 `manifest.version` 完全一致，且目标提交属于 `origin/main` 历史；两种 ZIP（`side-memo-v{version}-unpacked.zip` 与 `side-memo-v{version}-cws.zip`）必须独立清理构建并生成校验 `SHA256SUMS.txt`。
+  - `.github/workflows/release.yml` 遵循最小权限原则，仅在所有质量门禁与构建校验通过后的 `publish-release-draft` Job 授予 `contents: write`，且**仅自动创建/幂等更新 GitHub Release 草稿**，正式对外发布与 Chrome Web Store 提审均由维护者人工确认执行；严禁覆盖已发布的 Release，严禁自动移动、删除或重建已有版本 Tag。完整步骤见 `docs/guides/release-guide.md`。
 
 ## 8. 工程纪律与范围控制
 
