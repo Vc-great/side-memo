@@ -783,4 +783,118 @@ describe('CloudBackupCoordinator (A01–A18)', () => {
     expect(initB.outcome).toBe('initialized');
     expect(initB.state.accountId).toBe('dbid:account-B');
   });
+
+  it('R14: reconciles fingerprint after initial connect upload so edits made while still disconnected trigger automatic catch-up', async () => {
+    vi.useFakeTimers();
+    const harness = createHarness({ debounceMs: 5_000 });
+    await harness.noteRepo.create({ title: '初始笔记', content: '首次连接前内容' });
+
+    const session: DropboxAuthSession = {
+      sessionId: crypto.randomUUID(),
+      clientId: 'public-app-key-123',
+      accessToken: 'sl.initial-r14-token',
+      refreshToken: 'refresh-r14-token',
+      expiresAt: Date.now() + 14_400_000,
+      scope: 'files.metadata.read files.content.read files.content.write',
+      accountId: 'dbid:account-A',
+      tokenType: 'bearer',
+      connectedAt: new Date().toISOString(),
+      lastRefreshedAt: null,
+    };
+    harness.server.validAccessTokens.add(session.accessToken);
+    await harness.cloudRepo.saveSession(session);
+
+    let sawDisconnectedDuringInitialUpload = false;
+    harness.server.onUploadStart = async () => {
+      if (harness.server.uploadCalls === 1) {
+        const midState = await harness.cloudRepo.readState();
+        sawDisconnectedDuringInitialUpload = midState.connectionStatus === 'disconnected';
+        // Simulate concurrent Side Panel save while initial connect upload is still in flight
+        await harness.noteRepo.create({
+          title: '首次上传期间新增笔记',
+          content: '此时 connectionStatus 仍为 disconnected，必须通过上传后指纹对账补做',
+        });
+        await harness.coordinator.notifyLocalDataChanged();
+      }
+    };
+
+    const initResult = await harness.coordinator.initializeConnectedSession(session);
+    expect(sawDisconnectedDuringInitialUpload).toBe(true);
+    expect(initResult.outcome).toBe('initialized');
+    if (initResult.outcome !== 'initialized') {
+      throw new Error('Expected initialized outcome');
+    }
+
+    // Initial upload contained only the first note, but post-upload reconciliation detected the concurrent edit
+    expect(harness.server.uploadCalls).toBe(1);
+    expect(harness.server.fileContent).toContain('初始笔记');
+    expect(harness.server.fileContent).not.toContain('首次上传期间新增笔记');
+    expect(initResult.state.connectionStatus).toBe('connected');
+    expect(initResult.state.autoBackupEnabled).toBe(true);
+    expect(initResult.state.pendingChanges).toBe(true);
+    expect(initResult.state.localMutationSeq).toBeGreaterThan(
+      initResult.state.lastBackedUpMutationSeq,
+    );
+
+    // Debounced auto-backup must automatically catch up and upload the concurrent edit
+    await vi.advanceTimersByTimeAsync(5_500);
+    await vi.waitFor(() => {
+      expect(harness.server.uploadCalls).toBe(2);
+    });
+    expect(harness.server.sawOverwriteMode).toBe(false);
+    expect(harness.server.fileContent).toContain('初始笔记');
+    expect(harness.server.fileContent).toContain('首次上传期间新增笔记');
+
+    const finalState = await harness.cloudRepo.readState();
+    expect(finalState.pendingChanges).toBe(false);
+    expect(finalState.lastBackedUpMutationSeq).toBe(finalState.localMutationSeq);
+  });
+
+  it('R14 fault injection: schedules safe catch-up if post-upload fingerprint read fails transiently', async () => {
+    vi.useFakeTimers();
+    const harness = createHarness({ debounceMs: 5_000 });
+    await harness.noteRepo.create({ title: '容错测试笔记', content: '内容 A' });
+
+    const session: DropboxAuthSession = {
+      sessionId: crypto.randomUUID(),
+      clientId: 'public-app-key-123',
+      accessToken: 'sl.fault-r14-token',
+      refreshToken: 'refresh-fault-r14-token',
+      expiresAt: Date.now() + 14_400_000,
+      scope: 'files.metadata.read files.content.read files.content.write',
+      accountId: 'dbid:account-A',
+      tokenType: 'bearer',
+      connectedAt: new Date().toISOString(),
+      lastRefreshedAt: null,
+    };
+    harness.server.validAccessTokens.add(session.accessToken);
+    await harness.cloudRepo.saveSession(session);
+
+    const originalExport = harness.backupRepo.exportBackup.bind(harness.backupRepo);
+    let exportCalls = 0;
+    vi.spyOn(harness.backupRepo, 'exportBackup').mockImplementation(async () => {
+      exportCalls += 1;
+      // 1st call builds initial snapshot; 2nd call is post-upload fingerprint reconciliation -> inject transient error
+      if (exportCalls === 2) {
+        throw new Error('Transient storage read error during post-upload reconcile');
+      }
+      return originalExport();
+    });
+
+    const initResult = await harness.coordinator.initializeConnectedSession(session);
+    expect(initResult.outcome).toBe('initialized');
+    if (initResult.outcome !== 'initialized') {
+      throw new Error('Expected initialized outcome');
+    }
+    expect(initResult.state.connectionStatus).toBe('connected');
+    expect(initResult.state.pendingChanges).toBe(true);
+
+    // Scheduled catch-up succeeds once transient read error clears
+    await vi.advanceTimersByTimeAsync(5_500);
+    await vi.waitFor(() => {
+      expect(harness.server.uploadCalls).toBe(2);
+    });
+    const finalState = await harness.cloudRepo.readState();
+    expect(finalState.pendingChanges).toBe(false);
+  });
 });

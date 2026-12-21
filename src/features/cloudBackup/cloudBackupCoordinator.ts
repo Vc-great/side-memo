@@ -432,10 +432,23 @@ export class CloudBackupCoordinator {
         });
       }
 
+      // Reconcile local data fingerprint after initial upload completes:
+      // while initial connect is in flight, `connectionStatus` is still `'disconnected'`,
+      // so `notifyLocalDataChanged()` returns early without bumping `localMutationSeq`.
+      let fingerprintChangedDuringUpload = false;
+      try {
+        const postUploadPayload = await this.backupRepo.exportBackup();
+        const postUploadFingerprint = await computePayloadFingerprint(postUploadPayload);
+        fingerprintChangedDuringUpload = postUploadFingerprint !== fingerprint;
+      } catch {
+        // Fail-safe: if post-upload read fails transiently, mark pending to schedule catch-up.
+        fingerprintChangedDuringUpload = true;
+      }
+
       await this.assertSessionUnchanged(session.sessionId);
 
       const finalState = await this.repository.updateState((latest) => {
-        const hasNewerEdits = latest.localMutationSeq > preSeq;
+        const hasNewerEdits = latest.localMutationSeq > preSeq || fingerprintChangedDuringUpload;
         return {
           ...createDefaultCloudBackupState(generatedAt),
           connectionStatus: 'connected',
@@ -443,7 +456,9 @@ export class CloudBackupCoordinator {
           autoBackupPauseReason: null,
           executionStatus: 'idle',
           pendingChanges: hasNewerEdits,
-          localMutationSeq: latest.localMutationSeq,
+          localMutationSeq: hasNewerEdits
+            ? Math.max(latest.localMutationSeq, preSeq + 1)
+            : latest.localMutationSeq,
           lastBackedUpMutationSeq: preSeq,
           lastBackedUpFingerprint: fingerprint,
           lastBackupAt: generatedAt,
