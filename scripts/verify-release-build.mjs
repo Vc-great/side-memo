@@ -137,6 +137,7 @@ export function verifyArtifactEntries({
   expectedAppKey,
   expectedPublicKeyOverride,
   officialExtensionId,
+  expectedVersion = '',
 }) {
   const manifestRaw = entries.get('manifest.json');
   if (!manifestRaw) {
@@ -149,6 +150,12 @@ export function verifyArtifactEntries({
   if (manifest.manifest_version !== 3) {
     throw new Error(
       `[${artifactLabel}] Expected manifest_version 3, got ${String(manifest.manifest_version)}`,
+    );
+  }
+  const manifestVersion = typeof manifest.version === 'string' ? manifest.version.trim() : '';
+  if (expectedVersion && manifestVersion !== expectedVersion) {
+    throw new Error(
+      `[${artifactLabel}] manifest.version ("${manifestVersion}") does not match expected version ("${expectedVersion}").`,
     );
   }
   const permissions = [...(manifest.permissions ?? [])].sort();
@@ -236,6 +243,7 @@ export function verifyArtifactEntries({
   }
 
   return {
+    manifestVersion,
     manifestHasKey: manifest.key !== undefined,
     manifestKey: typeof manifest.key === 'string' ? manifest.key.trim() : null,
     derivedExtensionId,
@@ -265,6 +273,7 @@ export function verifyBuildArtifacts({
   zipPath = null,
   target = 'unpacked',
   requireRelease = false,
+  expectedVersion = '',
   env = process.env,
   configPath = PUBLIC_CONFIG_PATH,
 }) {
@@ -287,6 +296,7 @@ export function verifyBuildArtifacts({
     expectedAppKey,
     expectedPublicKeyOverride,
     officialExtensionId,
+    expectedVersion,
   });
 
   let zipResult = null;
@@ -303,15 +313,17 @@ export function verifyBuildArtifacts({
       expectedAppKey,
       expectedPublicKeyOverride,
       officialExtensionId,
+      expectedVersion,
     });
 
     if (
+      zipResult.manifestVersion !== unpackedResult.manifestVersion ||
       zipResult.manifestHasKey !== unpackedResult.manifestHasKey ||
       zipResult.manifestKey !== unpackedResult.manifestKey ||
       zipResult.derivedExtensionId !== unpackedResult.derivedExtensionId
     ) {
       throw new Error(
-        `ZIP artifact (${path.basename(zipPath)}) manifest.key / Extension ID does not match unpacked build (${path.basename(outputDir)}).`,
+        `ZIP artifact (${path.basename(zipPath)}) manifest version / key / Extension ID does not match unpacked build (${path.basename(outputDir)}).`,
       );
     }
   }
@@ -320,6 +332,7 @@ export function verifyBuildArtifacts({
     status: 'PASS',
     target,
     requireRelease,
+    manifestVersion: unpackedResult.manifestVersion,
     manifestHasKey: unpackedResult.manifestHasKey,
     derivedExtensionId: unpackedResult.derivedExtensionId,
     redirectUri: unpackedResult.redirectUri,
@@ -349,6 +362,7 @@ function parseArgs(argv) {
   let requireRelease = false;
   let verifyZip = false;
   let explicitZipPath = null;
+  let expectedVersion = '';
   let outputDir = DEFAULT_OUTPUT_DIR;
 
   for (const arg of argv) {
@@ -361,6 +375,8 @@ function parseArgs(argv) {
     } else if (arg.startsWith('--zip=')) {
       verifyZip = true;
       explicitZipPath = path.resolve(process.cwd(), arg.slice('--zip='.length).trim());
+    } else if (arg.startsWith('--expected-version=')) {
+      expectedVersion = arg.slice('--expected-version='.length).trim();
     } else if (arg.startsWith('--output-dir=')) {
       outputDir = path.resolve(process.cwd(), arg.slice('--output-dir='.length).trim());
     }
@@ -368,13 +384,12 @@ function parseArgs(argv) {
   if (target !== 'unpacked' && target !== 'cws') {
     throw new Error(`Invalid --target="${target}". Expected "unpacked" or "cws".`);
   }
-  return { target, requireRelease, verifyZip, explicitZipPath, outputDir };
+  return { target, requireRelease, verifyZip, explicitZipPath, expectedVersion, outputDir };
 }
 
 function main() {
-  const { target, requireRelease, verifyZip, explicitZipPath, outputDir } = parseArgs(
-    process.argv.slice(2),
-  );
+  const { target, requireRelease, verifyZip, explicitZipPath, expectedVersion, outputDir } =
+    parseArgs(process.argv.slice(2));
 
   let zipPath = null;
   if (verifyZip) {
@@ -389,6 +404,7 @@ function main() {
     zipPath,
     target,
     requireRelease,
+    expectedVersion,
   });
 
   console.log(JSON.stringify(report, null, 2));

@@ -1,4 +1,5 @@
 export interface ArtifactVerificationResult {
+  manifestVersion: string;
   manifestHasKey: boolean;
   manifestKey: string | null;
   derivedExtensionId: string | null;
@@ -12,6 +13,7 @@ export interface BuildVerificationReport {
   status: 'PASS';
   target: 'unpacked' | 'cws';
   requireRelease: boolean;
+  manifestVersion: string;
   manifestHasKey: boolean;
   derivedExtensionId: string | null;
   redirectUri: string | null;
@@ -40,12 +42,14 @@ export function verifyArtifactEntries(options: {
   expectedAppKey: string;
   expectedPublicKeyOverride: string;
   officialExtensionId: string;
+  expectedVersion?: string;
 }): ArtifactVerificationResult;
 export function verifyBuildArtifacts(options: {
   outputDir?: string;
   zipPath?: string | null;
   target?: 'unpacked' | 'cws';
   requireRelease?: boolean;
+  expectedVersion?: string;
   env?: Record<string, string | undefined>;
   configPath?: string;
 }): BuildVerificationReport;
