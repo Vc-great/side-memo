@@ -35,7 +35,7 @@ Dropbox 云端备份为**完全可选**功能，默认关闭。仅当您在设�
 
 - 授权流程在用户主动触发时按需申请 Chrome 可选权限 `identity`，并调用 `chrome.identity.launchWebAuthFlow` 打开 Dropbox 官方授权页面（`https://www.dropbox.com/oauth2/authorize`）。
 - 采用 **OAuth 2.0 Authorization Code + PKCE（S256）** 公开客户端流程，扩展仅使用公开的 Dropbox App Key（`client_id`），不包含任何 `client_secret`。
-- 授权成功后获得的 `access_token`、`refresh_token` 与 Dropbox 账户 ID（`account_id`）仅保存在本机 `chrome.storage.local` 的 `sidememo:v1:cloud:dropbox:session` 键下，**绝不**写入 `chrome.storage.sync`、**绝不**写入本地 JSON 导出文件或云端备份文件，也**不在**界面或存储诊断信息中明文展示。
+- 授权成功后，扩展在本机 `chrome.storage.local` 保存 Dropbox 访问令牌（`access_token`）、刷新令牌（`refresh_token`）和 Dropbox 账户 ID（`account_id`，如 Dropbox 返回）。扩展通过 HTTPS 将访问令牌随 Dropbox API 请求发送给 Dropbox，并向 Dropbox 的 OAuth 端点发送刷新令牌以更新访问令牌。这些信息不会发送给开发者，也不会写入 `chrome.storage.sync`、本地 JSON 导出或云端备份，界面和存储诊断也不会明文展示这些信息。
 
 ### 3.2 Dropbox App Folder 最小访问范围
 
@@ -43,7 +43,7 @@ Dropbox 云端备份为**完全可选**功能，默认关闭。仅当您在设�
   - `files.metadata.read`：读取备份文件元数据与版本修订号（`rev`），用于冲突保护。
   - `files.content.read`：在您主动触发恢复或对账时下载备份文件。
   - `files.content.write`：向专属应用目录上传备份文件（使用 `rev` 条件写入，防止静默覆盖）。
-- 扩展仅能访问您个人 Dropbox 账户中为 SideMemo 分配的专属应用目录内的 `/sidememo-backup-v1.json` 文件，**无法读取、列出或修改**您 Dropbox 中的其他任何文件或目录。
+- Dropbox 将授权范围限制在 SideMemo 的专属应用目录，扩展在该目录中只使用 `/sidememo-backup-v1.json` 这一备份路径。
 
 ### 3.3 云端备份的数据内容、传输与存储
 
@@ -72,7 +72,7 @@ SideMemo 严格遵循最小权限原则，零 `host_permissions`、零 `optional
 - **断开 Dropbox 连接**：在 SideMemo 设置页点击「断开连接」，扩展会立即清除本机保存的 Dropbox OAuth 会话（`access_token` / `refresh_token`）并停止自动备份。该操作**不会删除**您的本地笔记，也**不会删除** Dropbox 中已保存的 `/sidememo-backup-v1.json`。
 - **撤销 Dropbox 授权**：您可随时访问 Dropbox 网页端「设置 → 已连接的应用（Connected apps）」撤销 SideMemo 的访问权限。
 - **删除本地数据**：您可以在 SideMemo 内删除笔记并清空回收站，或在 `chrome://extensions/` 卸载 SideMemo 扩展（Chrome 将清除扩展关联的本地存储）。
-- **删除云端备份**：您可直接登录 Dropbox，在应用专属目录（`Apps/SideMemo`）中手动删除 `sidememo-backup-v1.json`。
+- **删除云端备份**：您可直接登录 Dropbox，在 Dropbox 为 SideMemo 分配的专属应用目录（当前配置名称为 `side-memo`）中手动删除 `sidememo-backup-v1.json`。
 
 ---
 
@@ -80,7 +80,7 @@ SideMemo 严格遵循最小权限原则，零 `host_permissions`、零 `optional
 
 SideMemo 严格遵守 [Chrome Web Store 用户数据政策](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq)（包括有限使用要求）：
 
-- 不会向任何第三方出售、出租或共享用户数据。
+- 不会出售或出租用户数据。用户主动授权可选云端备份后，数据按第 3 节所述直接传输给 Dropbox，用于授权、备份与恢复。
 - 不会将用户数据用于个性化广告、信用评估或与笔记管理无关的用途。
 - 除您主动授权连接您自己的 Dropbox 账户外，不向任何外部服务传输用户数据。
 
