@@ -1,6 +1,6 @@
 {
   "name": "side-memo",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "A lightweight, local-first open-source Chrome side panel notes extension.",
   "license": "MIT",
