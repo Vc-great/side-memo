@@ -338,10 +338,13 @@ test.describe('Phase 2B V1 — Dropbox Cloud Backup Real MV3 Extension E2E (Prot
     const cloudCard = optionsPage.getByTestId('options-cloud-backup-card');
     await expect(cloudCard).toBeVisible();
     await expect(optionsPage.getByTestId('cloud-disconnected-view')).toBeVisible();
+    await expect(optionsPage.getByTestId('cloud-unconfigured-alert')).toHaveCount(0);
     await expect(optionsPage.getByTestId('cloud-connect-btn')).toContainText('连接 Dropbox');
-    // Formal UI must not expose Spike card or OAuth developer inputs
+    await expect(optionsPage.getByTestId('cloud-connect-btn')).toBeEnabled();
+    // Formal UI must not expose Spike card, App Key, or OAuth developer inputs
     await expect(optionsPage.getByTestId('options-dropbox-spike-card')).toHaveCount(0);
     await expect(cloudCard).not.toContainText('chromiumapp.org');
+    await expect(cloudCard).not.toContainText('8a0f1m64q7yoy7h');
 
     await cloudCard.screenshot({
       path: path.join(SCREENSHOT_DIR, 'options-cloud-disconnected-1200px.png'),

@@ -2,6 +2,7 @@ import { defineConfig } from 'wxt';
 import {
   DEFAULT_DROPBOX_APP_KEY,
   DEFAULT_EXTENSION_PUBLIC_KEY,
+  assertReleaseBuildConfig,
   normalizeDistributionTarget,
   resolveDropboxAppKey,
   resolveManifestPublicKey,
@@ -26,16 +27,11 @@ const manifestPublicKey = resolveManifestPublicKey({
 });
 
 if (requireReleaseConfig) {
-  if (!resolvedDropboxKey.configured) {
-    throw new Error(
-      '[SideMemo] Release build blocked: Dropbox public App Key is missing. Set WXT_DROPBOX_APP_KEY or configure DEFAULT_DROPBOX_APP_KEY before building a formal release package.',
-    );
-  }
-  if (distributionTarget === 'unpacked' && !manifestPublicKey) {
-    throw new Error(
-      '[SideMemo] Release build blocked: unpacked distribution requires a pinned Chrome extension public key (manifest.key).',
-    );
-  }
+  assertReleaseBuildConfig({
+    target: distributionTarget,
+    resolvedDropboxKey,
+    manifestPublicKey,
+  });
 }
 
 // See https://wxt.dev/api/config.html

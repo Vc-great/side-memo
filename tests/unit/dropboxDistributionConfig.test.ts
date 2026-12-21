@@ -3,10 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_DROPBOX_APP_KEY,
   DEFAULT_EXTENSION_PUBLIC_KEY,
   DROPBOX_REQUIRED_SCOPES,
   OFFICIAL_DROPBOX_REDIRECT_URI,
   OFFICIAL_EXTENSION_ID,
+  assertReleaseBuildConfig,
   normalizeDistributionTarget,
   resolveDropboxAppKey,
   resolveManifestPublicKey,
@@ -32,13 +34,48 @@ describe('Dropbox public distribution & Extension ID configuration (R01, R03, R0
     });
   });
 
-  it('falls back to built-in default public App Key when env override is absent (R01)', () => {
-    const resolved = resolveDropboxAppKey('', '  official-default-key  ');
+  it('falls back to built-in official default public App Key when env override is absent (R01)', () => {
+    expect(DEFAULT_DROPBOX_APP_KEY).toBe('8a0f1m64q7yoy7h');
+    const resolved = resolveDropboxAppKey(undefined);
     expect(resolved).toEqual({
-      appKey: 'official-default-key',
+      appKey: '8a0f1m64q7yoy7h',
       configured: true,
       source: 'default',
     });
+  });
+
+  it('blocks formal release builds when App Key or unpacked public key is missing (R10)', () => {
+    expect(() =>
+      assertReleaseBuildConfig({
+        target: 'unpacked',
+        resolvedDropboxKey: resolveDropboxAppKey('', ''),
+        manifestPublicKey: DEFAULT_EXTENSION_PUBLIC_KEY,
+      }),
+    ).toThrow(/Dropbox public App Key is missing/);
+
+    expect(() =>
+      assertReleaseBuildConfig({
+        target: 'unpacked',
+        resolvedDropboxKey: resolveDropboxAppKey(undefined),
+        manifestPublicKey: undefined,
+      }),
+    ).toThrow(/pinned Chrome extension public key/);
+
+    expect(() =>
+      assertReleaseBuildConfig({
+        target: 'cws',
+        resolvedDropboxKey: resolveDropboxAppKey(undefined),
+        manifestPublicKey: undefined,
+      }),
+    ).not.toThrow();
+
+    expect(() =>
+      assertReleaseBuildConfig({
+        target: 'unpacked',
+        resolvedDropboxKey: resolveDropboxAppKey(undefined),
+        manifestPublicKey: DEFAULT_EXTENSION_PUBLIC_KEY,
+      }),
+    ).not.toThrow();
   });
 
   it('reports unconfigured without fabricating a fake App Key when both env and default are empty', () => {

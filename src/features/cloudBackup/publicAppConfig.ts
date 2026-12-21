@@ -13,10 +13,10 @@ export type DropboxAppKeySource = 'env' | 'default' | 'unconfigured';
 /**
  * Official SideMemo Dropbox OAuth 2.0 Public Client App Key (Scoped access + App folder, PKCE S256).
  *
- * Intentionally empty until the dedicated formal SideMemo Dropbox App (distinct from the Phase 2B T1
- * spike test app) is confirmed and its Redirect URI is registered in Dropbox Developer Console.
+ * Registered with exact Redirect URI `https://focchnhijoccdbhdfhdngbkaheafbkjh.chromiumapp.org/`
+ * and minimal 3 App Folder scopes (`files.metadata.read`, `files.content.read`, `files.content.write`).
  */
-export const DEFAULT_DROPBOX_APP_KEY = '';
+export const DEFAULT_DROPBOX_APP_KEY = '8a0f1m64q7yoy7h';
 
 /**
  * Official SideMemo Chrome Web Store Draft RSA-2048 SPKI public key (Base64 DER, public-only).
@@ -120,4 +120,25 @@ export function resolveManifestPublicKey(options: {
 
   const fallback = (options.defaultPublicKey ?? DEFAULT_EXTENSION_PUBLIC_KEY).trim();
   return fallback.length > 0 ? fallback : undefined;
+}
+
+/**
+ * Validates formal release build prerequisites. Throws if required OAuth or manifest.key
+ * configuration is missing so release pipelines never emit a broken or Dropbox-disabled package.
+ */
+export function assertReleaseBuildConfig(options: {
+  target: DistributionTarget;
+  resolvedDropboxKey: ResolvedDropboxAppKey;
+  manifestPublicKey?: string;
+}): void {
+  if (!options.resolvedDropboxKey.configured) {
+    throw new Error(
+      '[SideMemo] Release build blocked: Dropbox public App Key is missing. Set WXT_DROPBOX_APP_KEY or configure DEFAULT_DROPBOX_APP_KEY before building a formal release package.',
+    );
+  }
+  if (options.target === 'unpacked' && !options.manifestPublicKey) {
+    throw new Error(
+      '[SideMemo] Release build blocked: unpacked distribution requires a pinned Chrome extension public key (manifest.key).',
+    );
+  }
 }
