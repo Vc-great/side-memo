@@ -26,6 +26,8 @@ import { SCHEMA_VERSION } from '@/schemas/notes';
 import type { StorageProbeRecord } from '@/types/storage';
 import styles from './App.module.css';
 
+const PRIVACY_POLICY_URL = 'https://github.com/Vc-great/side-memo/blob/main/PRIVACY.md';
+
 interface NotesDiagnostics {
   activeFolders: number;
   activeNotes: number;
@@ -268,9 +270,21 @@ export default function App() {
               </div>
             </Descriptions.Item>
             <Descriptions.Item label="本地隐私声明">
-              采用本地优先（Local-first）存储模式，所有目录与笔记默认保存在本机 Chrome Storage
-              中；零远程代码、零遥测上报。仅当你主动连接 Dropbox 时，扩展才会向 Dropbox 官方 API
-              发起备份与恢复请求。
+              <div>
+                采用本地优先（Local-first）存储模式，所有目录与笔记默认保存在本机 Chrome Storage
+                中；零远程代码、零遥测上报。仅当你主动连接 Dropbox 时，扩展才会向 Dropbox 官方 API
+                发起备份与恢复请求。
+              </div>
+              <div style={{ marginTop: 6 }}>
+                <Typography.Link
+                  href={PRIVACY_POLICY_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="options-privacy-policy-link"
+                >
+                  查看完整隐私政策（PRIVACY.md）
+                </Typography.Link>
+              </div>
             </Descriptions.Item>
           </Descriptions>
         </Card>

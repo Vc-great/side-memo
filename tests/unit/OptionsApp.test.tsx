@@ -53,6 +53,13 @@ describe('Options App', () => {
     expect(screen.getByTestId('options-summary-card')).toBeInTheDocument();
     expect(screen.getByTestId('options-permissions')).toHaveTextContent('sidePanel');
     expect(screen.getByTestId('options-permissions')).toHaveTextContent('storage');
+    const privacyLink = screen.getByTestId('options-privacy-policy-link');
+    expect(privacyLink).toHaveAttribute(
+      'href',
+      'https://github.com/Vc-great/side-memo/blob/main/PRIVACY.md',
+    );
+    expect(privacyLink).toHaveAttribute('target', '_blank');
+    expect(privacyLink).toHaveAttribute('rel', 'noopener noreferrer');
 
     expect(screen.getByTestId('options-diagnostics-card')).toBeInTheDocument();
     expect(screen.getByTestId('options-schema-version')).toHaveTextContent('v1');

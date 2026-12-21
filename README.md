@@ -1,3 +1,7 @@
+<p align="left">
+  <img src="assets/brand/sidememo-logo.svg" width="48" height="48" alt="SideMemo Logo" />
+</p>
+
 # SideMemo
 
 SideMemo 是一个轻量级、本地优先（Local-first）的开源 Chrome 侧边栏笔记扩展，基于 Manifest V3 与 WXT 构建。
@@ -35,13 +39,14 @@ SideMemo 是一个轻量级、本地优先（Local-first）的开源 Chrome 侧�
 
 - **Node.js**：`^22.18.0 || >=24.0.0`（与 `package.json` 中 `engines.node` 一致，满足 WXT、ESLint 10 与 Vitest 工具链要求）
 - **pnpm**：`>= 10.0.0`（仓库通过 `packageManager` 字段固定为 `pnpm@10.33.0`）
-- **浏览器**：Google Chrome（支持 Manifest V3 Side Panel API，建议 Chrome 116+）
+- **浏览器**：Google Chrome `116+`（与 `manifest.json` 的 `minimum_chrome_version: "116"` 一致，支持 `chrome.sidePanel.setPanelBehavior` 等 Manifest V3 Side Panel API）
 
 ## 快速使用（普通用户）
 
-1. 在 Chrome 中安装正式发布的 SideMemo 扩展：
-   - **Chrome Web Store 安装**（推荐），或
+1. 在 Chrome（`116+`）中安装正式发布的 SideMemo 扩展：
+   - **Chrome Web Store 安装**（正式上架审核通过后在此补充商店链接），或
    - 从 [GitHub Releases](https://github.com/Vc-great/side-memo/releases) 下载 **`side-memo-v{version}-unpacked.zip`**（解压后在 `chrome://extensions/` 开启开发者模式并加载解压目录；**请勿**下载 GitHub 自动生成的 `Source code (zip)`）。
+   - 安装前可查阅 [隐私政策（PRIVACY.md）](PRIVACY.md) 了解本地存储与可选 Dropbox 云端备份的数据边界。
 2. 将 **SideMemo** 固定到浏览器工具栏，点击图标打开侧边栏即可离线开始记录笔记。
 3. 如需开启 **Dropbox 云端备份**（可选）：
    - 点击侧边栏顶栏的 **设置** 图标打开设置页面；
@@ -77,21 +82,22 @@ pnpm dev
 
 ## 常用命令
 
-| 命令                        | 说明                                                                                |
-| --------------------------- | ----------------------------------------------------------------------------------- |
-| `pnpm dev`                  | 启动 WXT 开发模式（输出开发构建至 `.output/chrome-mv3-dev`）                        |
-| `pnpm build`                | 构建解压分发版本至 `.output/chrome-mv3`（含固定 `manifest.key`）                    |
-| `pnpm zip`                  | 打包解压分发 ZIP 至 `.output/side-memo-<version>-chrome.zip`                        |
-| `pnpm build:cws`            | 构建 Chrome Web Store 版本（自动剔除 `manifest.key`）                               |
-| `pnpm zip:release:unpacked` | 严格校验正式配置并打包可分发的解压版 ZIP（缺少 Dropbox App Key 或公钥时直接失败）   |
-| `pnpm zip:release:cws`      | 严格校验正式配置并打包 Chrome Web Store 正式 ZIP（缺少 Dropbox App Key 时直接失败） |
-| `pnpm verify:unpacked`      | 校验 `.output/chrome-mv3` 权限、固定 Extension ID 与零敏感信息泄露                  |
-| `pnpm lint`                 | 运行 ESLint 代码规范检查                                                            |
-| `pnpm format`               | 使用 Prettier 自动格式化代码                                                        |
-| `pnpm format:check`         | 检查代码格式是否符合 Prettier 规范                                                  |
-| `pnpm typecheck`            | 运行 `wxt prepare && tsc --noEmit` 类型检查                                         |
-| `pnpm test`                 | 运行 Vitest 单元测试                                                                |
-| `pnpm test:e2e`             | 使用 Playwright 加载 `.output/chrome-mv3` 运行 E2E 测试（需先执行 `pnpm build`）    |
+| 命令                        | 说明                                                                                    |
+| --------------------------- | --------------------------------------------------------------------------------------- |
+| `pnpm dev`                  | 启动 WXT 开发模式（输出开发构建至 `.output/chrome-mv3-dev`）                            |
+| `pnpm build`                | 构建解压分发版本至 `.output/chrome-mv3`（含固定 `manifest.key`）                        |
+| `pnpm zip`                  | 打包解压分发 ZIP 至 `.output/side-memo-<version>-chrome.zip`                            |
+| `pnpm build:cws`            | 构建 Chrome Web Store 版本（自动剔除 `manifest.key`）                                   |
+| `pnpm zip:release:unpacked` | 严格校验正式配置并打包可分发的解压版 ZIP（缺少 Dropbox App Key 或公钥时直接失败）       |
+| `pnpm zip:release:cws`      | 严格校验正式配置并打包 Chrome Web Store 正式 ZIP（缺少 Dropbox App Key 时直接失败）     |
+| `pnpm verify:unpacked`      | 校验 `.output/chrome-mv3` 权限、固定 Extension ID、图标完整性与零敏感信息泄露           |
+| `pnpm icons:generate`       | 从唯一源文件 `assets/brand/sidememo-logo.svg` 重新生成全部 PNG 图标、Favicon 与商店图标 |
+| `pnpm lint`                 | 运行 ESLint 代码规范检查                                                                |
+| `pnpm format`               | 使用 Prettier 自动格式化代码                                                            |
+| `pnpm format:check`         | 检查代码格式是否符合 Prettier 规范                                                      |
+| `pnpm typecheck`            | 运行 `wxt prepare && tsc --noEmit` 类型检查                                             |
+| `pnpm test`                 | 运行 Vitest 单元测试                                                                    |
+| `pnpm test:e2e`             | 使用 Playwright 加载 `.output/chrome-mv3` 运行 E2E 测试（需先执行 `pnpm build`）        |
 
 > 首次在本地运行 E2E 测试前，若尚未下载 Playwright Chromium，请先执行：`pnpm exec playwright install chromium`。
 
@@ -118,13 +124,17 @@ side-memo/
 │   ├── styles/                # 全局样式、CSS 变量与统一 Ant Design 主题配置
 │   ├── types/                 # 共享 TypeScript 协议与存储类型定义
 │   └── utils/                 # 纯工具函数（单篇 .md 与 .json 文件本地导出）
-├── public/icon/               # 扩展 PNG 图标（16/32/48/128）
+├── assets/brand/              # 唯一品牌 Logo SVG 源文件（sidememo-logo.svg）
+├── public/                    # 派生扩展 PNG 图标（16/24/32/48/128）与页面 favicon.svg
+├── store/chrome-web-store/    # Chrome Web Store 独立上架素材（图标、宣传图、1280×800 截图与文案）
 ├── tests/
 │   ├── unit/                  # Vitest 单元测试
 │   └── e2e/                   # Playwright 真实扩展产物 E2E 测试
 ├── scripts/
-│   ├── verify-release-build.mjs # 正式构建与 ZIP 产物校验脚本（权限、Extension ID、版本与零泄露）
-│   └── release-automation.mjs   # 发布校验、产物隔离、SHA-256 与 GitHub Release 草稿幂等脚本
+│   ├── generate-brand-assets.mjs # 从唯一 SVG 源文件统一生成 PNG 图标、Favicon 与商店图标
+│   ├── verify-release-build.mjs  # 正式构建与 ZIP 产物校验脚本（权限、Extension ID、图标完整性、版本与零泄露）
+│   └── release-automation.mjs    # 发布校验、产物隔离、SHA-256 与 GitHub Release 草稿幂等脚本
+├── PRIVACY.md                 # 公开隐私政策（基于真实代码行为）
 ├── docs/
 │   ├── architecture.md          # 系统架构与 MV3 设计说明
 │   ├── roadmap.md               # 分阶段开发路线
@@ -143,6 +153,8 @@ side-memo/
 
 ## 文档导航
 
+- [隐私政策（PRIVACY.md）](PRIVACY.md)
+- [Chrome Web Store 上架素材与提审指南](store/chrome-web-store/listing-zh-CN.md)
 - [系统架构说明](docs/architecture.md)
 - [分阶段开发路线](docs/roadmap.md)
 - [Phase 2A 产品与技术设计文档](docs/design/phase-2a-product-design.md)
