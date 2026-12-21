@@ -4,7 +4,7 @@
 
 ## [Unreleased]
 
-> 计划随 `v0.2.0` 正式发布（待发布工程 PR 合并后单独提交版本 PR 并打 `v0.2.0` Tag）。
+## [0.2.0] - 2026-12-21
 
 ### 新功能
 
@@ -14,9 +14,17 @@
   - 仅按需申请 `optional_permissions: ["identity"]`，未连接 Dropbox 时保持 100% 本地离线与零网络请求。
   - 通过 CWS 草稿公钥方案固定正式 Extension ID（`focchnhijoccdbhdfhdngbkaheafbkjh`），支持解压分发包与 Chrome Web Store 包双构建目标。
 
+### 品牌图标、隐私合规与上架准备
+
+- **品牌图标统一、构建门禁与 Chrome Web Store 准备**（PR #8）
+  - 建立唯一 SVG 品牌源文件 `assets/brand/sidememo-logo.svg` 与 `pnpm icons:generate` 生成脚本，统一衍生 16/24/32/48/128px PNG 图标、`public/favicon.svg` 与商店 128px 图标。
+  - 显式声明 `manifest.icons`、`action.default_icon`、`minimum_chrome_version: "116"` 与 Side Panel / Options 页面 Favicon。
+  - 扩展 `scripts/verify-release-build.mjs`，在解压目录与 ZIP 中强制校验 PNG 解码、CRC、尺寸与规范品牌资源一致性。
+  - 新增公开隐私政策 `PRIVACY.md`（在 README 与 Options 设置页提供入口），并在 `store/chrome-web-store/` 备齐上架图标、宣传图、1280×800 真实截图与提审指南。
+
 ### 发布与工程
 
-- **GitHub Release 自动化发布工程**
+- **GitHub Release 自动化发布工程**（PR #6）
   - 完善 `.github/workflows/release.yml` 为双 Job 最小权限发布流水线：构建校验（`contents: read`）与 Release 草稿创建（`contents: write`）职责分离。
   - 新增 `scripts/release-automation.mjs`，强制校验合法 SemVer Tag、`package.json` 版本、双包 Manifest 版本及 `main` 分支祖先提交关系。
   - 严格隔离并标准化命名正式产物：`side-memo-v{version}-unpacked.zip`、`side-memo-v{version}-cws.zip` 与 `SHA256SUMS.txt`。
