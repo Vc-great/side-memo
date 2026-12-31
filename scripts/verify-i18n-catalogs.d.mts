@@ -13,6 +13,12 @@ export interface LocaleCatalogVerificationResult {
 export interface UiSourceAuditResult {
   scannedFiles: number;
   violations: HardcodedChineseViolation[];
+  unsafePluralCalls: HardcodedChineseViolation[];
+}
+
+export interface StaticAssetAuditResult {
+  scannedAssetFiles: number;
+  violations: HardcodedChineseViolation[];
 }
 
 export interface I18nVerificationReport {
@@ -20,6 +26,7 @@ export interface I18nVerificationReport {
   localeFiles: string[];
   keyCount: number;
   scannedUiFiles: number;
+  scannedAssetFiles: number;
 }
 
 export interface PlaceholderSignature {
@@ -41,6 +48,16 @@ export function findHardcodedChineseInSource(
   fileName?: string,
 ): Array<{ line: number; snippet: string }>;
 
+export function findUnsafePluralCallsInSource(
+  source: string,
+  fileName?: string,
+): Array<{ line: number; snippet: string }>;
+
+export function findHardcodedChineseInTextAsset(
+  source: string,
+  kind: 'html' | 'css',
+): Array<{ line: number; snippet: string }>;
+
 export function verifyLocaleCatalogs(localesDir: string): LocaleCatalogVerificationResult;
 
 export function verifyUiSourceNoHardcodedChinese(options: {
@@ -48,6 +65,10 @@ export function verifyUiSourceNoHardcodedChinese(options: {
   uiSourceDirs?: string[];
   exemptFiles?: string[];
 }): UiSourceAuditResult;
+
+export function verifyStaticAssetsNoHardcodedChinese(options: {
+  srcDir: string;
+}): StaticAssetAuditResult;
 
 export function verifyI18nCatalogs(options?: {
   rootDir?: string;

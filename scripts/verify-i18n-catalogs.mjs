@@ -13,6 +13,8 @@ export const DEFAULT_UI_SOURCE_DIRS = [
   'stores',
   'utils',
   'services',
+  'repositories',
+  'schemas',
   'i18n',
 ];
 
@@ -23,6 +25,8 @@ export const DEFAULT_EXEMPT_UI_FILES = [
 
 const HAN_CHAR_RE = /[\u4e00-\u9fff]/;
 const UNRESOLVED_MSG_RE = /__MSG_[A-Za-z0-9_]+__/;
+const HTML_COMMENT_RE = /<!--[\s\S]*?-->/g;
+const CSS_COMMENT_RE = /\/\*[\s\S]*?\*\//g;
 
 function normalizePosixPath(filePath) {
   return filePath.split(path.sep).join('/');
@@ -166,6 +170,155 @@ export function findHardcodedChineseInSource(source, fileName = 'file.tsx') {
   return violations;
 }
 
+function isTranslationCall(node) {
+  if (!ts.isCallExpression(node)) {
+    return false;
+  }
+  const expr = node.expression;
+  if (ts.isIdentifier(expr) && expr.text === 't') {
+    return true;
+  }
+  return ts.isPropertyAccessExpression(expr) && expr.name.text === 't';
+}
+
+/**
+ * Detects unsafe 3-argument plural `t(key, count, [...])` calls that pass more than one
+ * substitution value. `@wxt-dev/i18n` interpolates substitutions before splitting plural segments
+ * on ` | `, so passing user-controlled strings alongside a count can crash rendering.
+ */
+export function findUnsafePluralCallsInSource(source, fileName = 'file.tsx') {
+  const scriptKind = fileName.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const sourceFile = ts.createSourceFile(
+    fileName,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    scriptKind,
+  );
+  const rawLines = source.split('\n');
+  const violations = [];
+
+  const visit = (node) => {
+    if (isTranslationCall(node) && node.arguments.length >= 3) {
+      const substitutionsArg = node.arguments[2];
+      const hasMultipleSubstitutions =
+        ts.isArrayLiteralExpression(substitutionsArg) && substitutionsArg.elements.length > 1;
+      if (hasMultipleSubstitutions) {
+        const start = node.getStart(sourceFile);
+        const { line } = sourceFile.getLineAndCharacterOfPosition(start);
+        violations.push({
+          line: line + 1,
+          snippet: (rawLines[line] ?? '').trim(),
+        });
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sourceFile);
+  return violations;
+}
+
+function stripCommentsPreservingLines(content, commentPattern) {
+  return content.replace(commentPattern, (match) => match.replace(/[^\n]/g, ' '));
+}
+
+/**
+ * Scans HTML or CSS text for Han characters outside comments, preserving original 1-based lines.
+ */
+export function findHardcodedChineseInTextAsset(source, kind) {
+  const commentPattern = kind === 'html' ? HTML_COMMENT_RE : CSS_COMMENT_RE;
+  const stripped = stripCommentsPreservingLines(source, commentPattern);
+  const rawLines = source.split('\n');
+  const strippedLines = stripped.split('\n');
+  const violations = [];
+
+  for (let index = 0; index < strippedLines.length; index += 1) {
+    if (HAN_CHAR_RE.test(strippedLines[index] ?? '')) {
+      violations.push({
+        line: index + 1,
+        snippet: (rawLines[index] ?? '').trim(),
+      });
+    }
+  }
+
+  return violations;
+}
+
+function walkCssFiles(dirPath, collected = []) {
+  if (!existsSync(dirPath)) {
+    return collected;
+  }
+  const entries = readdirSync(dirPath, { withFileTypes: true });
+  for (const entry of entries) {
+    const fullPath = path.join(dirPath, entry.name);
+    if (entry.isDirectory()) {
+      walkCssFiles(fullPath, collected);
+    } else if (entry.isFile() && entry.name.endsWith('.css')) {
+      collected.push(fullPath);
+    }
+  }
+  return collected;
+}
+
+function collectEntrypointHtmlFiles(srcDir) {
+  const entrypointsDir = path.join(srcDir, 'entrypoints');
+  if (!existsSync(entrypointsDir) || !statSync(entrypointsDir).isDirectory()) {
+    return [];
+  }
+  const htmlFiles = [];
+  const entries = readdirSync(entrypointsDir, { withFileTypes: true });
+  for (const entry of entries) {
+    if (!entry.isDirectory()) {
+      continue;
+    }
+    const candidate = path.join(entrypointsDir, entry.name, 'index.html');
+    if (existsSync(candidate) && statSync(candidate).isFile()) {
+      htmlFiles.push(candidate);
+    }
+  }
+  return htmlFiles.sort();
+}
+
+export function verifyStaticAssetsNoHardcodedChinese(options) {
+  const { srcDir } = options;
+  const violations = [];
+  let scannedAssetFiles = 0;
+
+  const htmlFiles = collectEntrypointHtmlFiles(srcDir);
+  for (const filePath of htmlFiles) {
+    const relPath = normalizePosixPath(path.relative(srcDir, filePath));
+    scannedAssetFiles += 1;
+    const raw = readFileSync(filePath, 'utf8');
+    for (const violation of findHardcodedChineseInTextAsset(raw, 'html')) {
+      violations.push({
+        file: relPath,
+        line: violation.line,
+        snippet: violation.snippet,
+      });
+    }
+  }
+
+  const cssFiles = walkCssFiles(srcDir).sort();
+  for (const filePath of cssFiles) {
+    const relPath = normalizePosixPath(path.relative(srcDir, filePath));
+    scannedAssetFiles += 1;
+    const raw = readFileSync(filePath, 'utf8');
+    for (const violation of findHardcodedChineseInTextAsset(raw, 'css')) {
+      violations.push({
+        file: relPath,
+        line: violation.line,
+        snippet: violation.snippet,
+      });
+    }
+  }
+
+  return {
+    scannedAssetFiles,
+    violations,
+  };
+}
+
 function walkTsFiles(dirPath, collected = []) {
   if (!existsSync(dirPath)) {
     return collected;
@@ -293,12 +446,23 @@ export function verifyLocaleCatalogs(localesDir) {
       return;
     }
 
-    // Check plural segments (separated by `|`) are not empty
+    // Check plural segments (separated by `|`) are not empty and never mix non-count placeholders
     if (entry.message.includes('|')) {
       const segments = entry.message.split('|');
       if (segments.some((segment) => segment.trim().length === 0)) {
         errors.push(
           `[${localeCode}] Plural message for "${displayKey}" contains an empty segment: "${entry.message}".`,
+        );
+      }
+
+      const sig = extractPlaceholderSignature(entry);
+      if (
+        sig.positionalIndices.length > 1 ||
+        sig.positionalIndices.some((index) => index > 1) ||
+        sig.namedPlaceholders.length > 1
+      ) {
+        errors.push(
+          `[${localeCode}] Plural message for "${displayKey}" must accept at most one count placeholder ($1) to prevent @wxt-dev/i18n pipe-splitting crashes when user text contains " | ". Split into separate non-plural keys instead.`,
         );
       }
     }
@@ -359,6 +523,7 @@ export function verifyUiSourceNoHardcodedChinese(options) {
 
   const exemptSet = new Set(exemptFiles.map(normalizePosixPath));
   const violations = [];
+  const unsafePluralCalls = [];
   let scannedFiles = 0;
 
   for (const subDir of uiSourceDirs) {
@@ -380,12 +545,21 @@ export function verifyUiSourceNoHardcodedChinese(options) {
           snippet: violation.snippet,
         });
       }
+      const pluralViolations = findUnsafePluralCallsInSource(raw, relPath);
+      for (const violation of pluralViolations) {
+        unsafePluralCalls.push({
+          file: relPath,
+          line: violation.line,
+          snippet: violation.snippet,
+        });
+      }
     }
   }
 
   return {
     scannedFiles,
     violations,
+    unsafePluralCalls,
   };
 }
 
@@ -402,11 +576,22 @@ export function verifyI18nCatalogs(options = {}) {
     uiSourceDirs,
     exemptFiles,
   });
+  const assetResult = verifyStaticAssetsNoHardcodedChinese({ srcDir });
 
   const errors = [...catalogResult.errors];
   for (const violation of sourceResult.violations) {
     errors.push(
       `Hardcoded Chinese UI text detected in src/${violation.file}:${violation.line}: ${violation.snippet}`,
+    );
+  }
+  for (const violation of sourceResult.unsafePluralCalls) {
+    errors.push(
+      `Unsafe multi-argument plural t() call detected in src/${violation.file}:${violation.line}: ${violation.snippet}`,
+    );
+  }
+  for (const violation of assetResult.violations) {
+    errors.push(
+      `Hardcoded Chinese text detected in static asset src/${violation.file}:${violation.line}: ${violation.snippet}`,
     );
   }
 
@@ -423,6 +608,7 @@ export function verifyI18nCatalogs(options = {}) {
     localeFiles: catalogResult.localeFiles,
     keyCount: catalogResult.keyCount,
     scannedUiFiles: sourceResult.scannedFiles,
+    scannedAssetFiles: assetResult.scannedAssetFiles,
   };
 }
 

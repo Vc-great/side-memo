@@ -189,4 +189,72 @@ sidepanel:
     expect(violations[0]?.snippet).toContain('badTpl');
     expect(violations[1]?.snippet).toContain('中文文案');
   });
+
+  it('rejects plural messages that accept multiple placeholders (pipe-splitting crash guard)', () => {
+    const root = createTempProject({
+      'src/locales/en.yml': `tree:
+  deleteFolder:
+    1: 'Folder "$1" contains $2 note'
+    n: 'Folder "$1" contains $2 notes'
+`,
+      'src/locales/zh_CN.yml': `tree:
+  deleteFolder:
+    1: '目录「$1」包含 $2 篇笔记'
+    n: '目录「$1」包含 $2 篇笔记'
+`,
+    });
+
+    expect(() => verifyI18nCatalogs({ rootDir: root })).toThrow(
+      /must accept at most one count placeholder/,
+    );
+  });
+
+  it('rejects unsafe 3-argument plural t() calls with multiple substitutions in source', () => {
+    const root = createTempProject({
+      'src/locales/en.yml': VALID_EN_YML,
+      'src/locales/zh_CN.yml': VALID_ZH_YML,
+      'src/features/tree/TreeModals.tsx': `
+        export function Demo(t: (k: string, c: number, a: string[]) => string) {
+          return t('sidepanel.count', 2, ['A | B', '2']);
+        }
+      `,
+    });
+
+    expect(() => verifyI18nCatalogs({ rootDir: root })).toThrow(
+      /Unsafe multi-argument plural t\(\) call/,
+    );
+  });
+
+  it('scans schemas and repositories for hardcoded Chinese strings', () => {
+    const root = createTempProject({
+      'src/locales/en.yml': VALID_EN_YML,
+      'src/locales/zh_CN.yml': VALID_ZH_YML,
+      'src/schemas/notes.ts': `export const msg = '必须为有效的 UUID 格式';`,
+      'src/repositories/folderRepository.ts': `export const err = () => new Error('文件夹不存在');`,
+    });
+
+    expect(() => verifyI18nCatalogs({ rootDir: root })).toThrow(
+      /src\/repositories\/folderRepository\.ts:1[\s\S]*src\/schemas\/notes\.ts:1/,
+    );
+  });
+
+  it('scans entrypoint HTML and CSS assets for non-comment Chinese text while ignoring comments', () => {
+    const cleanRoot = createTempProject({
+      'src/locales/en.yml': VALID_EN_YML,
+      'src/locales/zh_CN.yml': VALID_ZH_YML,
+      'src/entrypoints/sidepanel/index.html': `<!-- 中文注释允许 -->\n<title>SideMemo</title>`,
+      'src/entrypoints/sidepanel/App.module.css': `/* 中文样式注释允许 */\n.root { display: flex; }`,
+    });
+    expect(verifyI18nCatalogs({ rootDir: cleanRoot }).status).toBe('PASS');
+
+    const leakyRoot = createTempProject({
+      'src/locales/en.yml': VALID_EN_YML,
+      'src/locales/zh_CN.yml': VALID_ZH_YML,
+      'src/entrypoints/sidepanel/index.html': `<title>侧边栏笔记</title>`,
+      'src/entrypoints/sidepanel/App.module.css': `.badge::after { content: '未翻译'; }`,
+    });
+    expect(() => verifyI18nCatalogs({ rootDir: leakyRoot })).toThrow(
+      /src\/entrypoints\/sidepanel\/index\.html:1[\s\S]*src\/entrypoints\/sidepanel\/App\.module\.css:1/,
+    );
+  });
 });
