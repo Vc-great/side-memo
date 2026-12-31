@@ -1,7 +1,9 @@
 import type { CrepeLocale } from '@milkdown/crepe/builder';
+import { getAppLocale, type AppLocale } from '@/i18n';
 
 /**
  * Milkdown Crepe 简体中文（zh-CN）界面文案配置。
+ * 覆盖当前已启用的全部 feature（cursor、listItem、linkTooltip、blockEdit、placeholder、toolbar、codeMirror、table），
  * 严格匹配 `@milkdown/crepe/builder` 的 `CrepeLocale` 类型键。
  */
 export const ZH_CN_CREPE_LOCALE: Readonly<Partial<CrepeLocale>> = {
@@ -66,5 +68,83 @@ export const ZH_CN_CREPE_LOCALE: Readonly<Partial<CrepeLocale>> = {
   'table.alignCenter': '居中对齐',
   'table.alignRight': '右对齐',
 };
+
+/**
+ * Milkdown Crepe English (en) UI locale configuration.
+ * Explicitly covers the same 49 keys used by SideMemo's enabled features so
+ * English and fallback locales stay completely consistent without mixed languages.
+ */
+export const EN_CREPE_LOCALE: Readonly<Partial<CrepeLocale>> = {
+  'common.confirm': 'Confirm',
+  'placeholder.text': 'Type content, or type / to insert a block...',
+
+  // Floating selection toolbar formatting buttons
+  'format.bold': 'Bold',
+  'format.italic': 'Italic',
+  'format.strikethrough': 'Strikethrough',
+  'format.inlineCode': 'Inline code',
+  'format.link': 'Link',
+
+  // Block elements and slash menu
+  'block.paragraph': 'Paragraph',
+  'block.heading1': 'Heading 1',
+  'block.heading2': 'Heading 2',
+  'block.heading3': 'Heading 3',
+  'block.heading4': 'Heading 4',
+  'block.heading5': 'Heading 5',
+  'block.heading6': 'Heading 6',
+  'block.quote': 'Quote',
+  'block.divider': 'Divider',
+  'block.bulletList': 'Bullet list',
+  'block.orderedList': 'Ordered list',
+  'block.taskList': 'Task list',
+  'block.table': 'Table',
+  'block.codeBlock': 'Code block',
+
+  'slashMenu.textGroup': 'Text',
+  'slashMenu.listGroup': 'List',
+  'slashMenu.advancedGroup': 'Advanced',
+  'slashMenu.text': 'Text',
+  'slashMenu.bulletList': 'Bullet list',
+  'slashMenu.orderedList': 'Ordered list',
+  'slashMenu.taskList': 'Task list',
+  'slashMenu.codeBlock': 'Code block',
+  'blockHandle.add': 'Add block',
+
+  // Link tooltip
+  'link.placeholder': 'Paste or enter link...',
+  'link.copy': 'Copy link',
+  'link.edit': 'Edit link',
+  'link.remove': 'Remove link',
+
+  // CodeMirror code block
+  'code.searchLanguage': 'Search language',
+  'code.noResult': 'No matching language',
+  'code.noLanguage': 'Plain text',
+  'code.copy': 'Copy',
+  'code.edit': 'Edit',
+  'code.hide': 'Hide',
+  'code.preview': 'Preview',
+  'code.previewLoading': 'Loading...',
+
+  // Table action tooltips
+  'table.addRow': 'Add row',
+  'table.addColumn': 'Add column',
+  'table.deleteRow': 'Delete row',
+  'table.deleteColumn': 'Delete column',
+  'table.alignLeft': 'Align column left',
+  'table.alignCenter': 'Align column center',
+  'table.alignRight': 'Align column right',
+};
+
+export function getCrepeLocaleConfig(
+  locale: AppLocale = getAppLocale(),
+): Readonly<Partial<CrepeLocale>> {
+  return locale === 'zh_CN' ? ZH_CN_CREPE_LOCALE : EN_CREPE_LOCALE;
+}
+
+export function getCodeCopyDoneLabel(locale: AppLocale = getAppLocale()): string {
+  return locale === 'zh_CN' ? '已复制' : 'Copied';
+}
 
 export const CODE_COPY_DONE_LABEL = '已复制';

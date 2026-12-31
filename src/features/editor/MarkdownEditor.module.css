@@ -154,6 +154,19 @@
   max-width: calc(100vw - 24px);
 }
 
+.wysiwygHost :global(.milkdown) :global(.milkdown-link-preview),
+.wysiwygHost :global(.milkdown) :global(.milkdown-link-edit) {
+  max-width: calc(100vw - 16px);
+}
+
+.wysiwygHost
+  :global(.milkdown)
+  :global(.milkdown-code-block)
+  :global(.language-picker)
+  :global(.list-wrapper) {
+  max-width: calc(100vw - 24px);
+}
+
 /* Source mode layout */
 .sourceContainer {
   display: flex;

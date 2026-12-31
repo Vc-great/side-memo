@@ -602,5 +602,21 @@ backup:
     lockFailed: 'Unable to create the import lock: $1'
 
 # ==== T04 #14 region: namespace `editor` (only T04 edits this region) ====
+editor:
+  aria:
+    bodyEditor: 'Note body editor'
+    sourceEditor: 'Markdown source editor'
+  source:
+    title: 'Markdown source mode'
+    copy: 'Copy source'
+    exit: 'Back to WYSIWYG'
+    placeholder: 'Edit raw Markdown source here...'
+  code:
+    copyDone: 'Copied'
+    plainText: 'Plain text'
+  link:
+    blockedEmpty: 'Blocked an empty link.'
+    blockedInvalid: 'Blocked an invalid link URL.'
+    blockedUnsupported: 'Blocked an unsupported link protocol. Only http, https, and mailto links are allowed.'
 
 # ==== end of regions ====

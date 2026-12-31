@@ -1,4 +1,13 @@
 import { LanguageDescription } from '@codemirror/language';
+import { getAppLocale, type AppLocale } from '@/i18n';
+
+/**
+ * Localized display label for plain-text (no syntax highlighting) code blocks.
+ * Programming language names in `CURATED_LANGUAGES` intentionally remain in English.
+ */
+export function getPlainTextLanguageLabel(locale: AppLocale = getAppLocale()): string {
+  return locale === 'zh_CN' ? '纯文本' : 'Plain text';
+}
 
 /**
  * 精选 15 种常见编程语言的 CodeMirror 动态加载定义，
