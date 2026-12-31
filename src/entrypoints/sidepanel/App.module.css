@@ -301,6 +301,7 @@
   flex-wrap: wrap;
   gap: 6px;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .statusSeparator {
@@ -383,7 +384,8 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  white-space: nowrap;
+  flex-wrap: wrap;
+  min-width: 0;
 }
 
 /* Regular viewport: 480px–767px */

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App as AntdApp, ConfigProvider } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
@@ -9,6 +9,7 @@ import { folderRepository } from '@/repositories/folderRepository';
 import { noteRepository } from '@/repositories/noteRepository';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { sideMemoTheme } from '@/styles/theme';
+import { mockBrowserI18nLocale } from './i18nTestUtils';
 
 function renderSidepanelApp() {
   return render(
@@ -52,10 +53,14 @@ describe('Side Panel Notes Workspace', () => {
 
   beforeEach(() => {
     fakeBrowser.reset();
+    // fakeBrowser.reset() drops the setup-level i18n mock, so re-apply the default zh-CN catalog.
+    mockBrowserI18nLocale('zh-CN');
     useWorkspaceStore.getState().reset();
   });
 
   afterEach(() => {
+    // Unmount before restoring the i18n spies so late re-renders never hit the unimplemented fake getMessage.
+    cleanup();
     useWorkspaceStore.getState().reset();
     vi.restoreAllMocks();
   });
@@ -499,6 +504,215 @@ describe('Side Panel Notes Workspace', () => {
       expect(screen.getByTestId('note-title-input')).toHaveValue('外部导入后新标题');
       expect(screen.getByTestId('markdown-source-textarea')).not.toBeDisabled();
       expect(screen.getByTestId('markdown-source-textarea')).toHaveValue('外部导入后新正文');
+    });
+  });
+
+  describe.each([
+    ['en', 'en'],
+    ['fr (unsupported -> English fallback)', 'fr'],
+    ['zh-TW (Traditional Chinese -> English fallback)', 'zh-TW'],
+  ])('English UI for browser language %s', { timeout: 40_000 }, (_label, uiLanguage) => {
+    const hasCjk = (text: string) => /[\u4e00-\u9fff]/.test(text);
+
+    beforeEach(() => {
+      mockBrowserI18nLocale(uiLanguage);
+    });
+
+    it('renders English toolbar, ARIA, empty state and footer without Chinese residue or raw keys', async () => {
+      renderSidepanelApp();
+
+      expect(await screen.findByTestId('tree-empty-state')).toHaveTextContent(
+        'No notes or folders yet',
+      );
+      expect(screen.getByRole('img', { name: 'SideMemo icon' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'New note' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'New folder' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Trash' })).toBeInTheDocument();
+      expect(screen.getByPlaceholderText('Search notes...')).toBeInTheDocument();
+      expect(screen.getByTestId('editor-empty-state')).toHaveTextContent(
+        'Start capturing your ideas',
+      );
+      expect(screen.getByTestId('save-status')).toHaveTextContent('Local-first · Autosave');
+      expect(screen.getByTestId('note-count-stat')).toHaveTextContent('0 notes');
+
+      const shell = screen.getByTestId('workspace-header').parentElement as HTMLElement;
+      expect(hasCjk(shell.textContent ?? '')).toBe(false);
+      expect(shell.textContent ?? '').not.toMatch(/\b(sidepanel|tree)\.[a-zA-Z]+/);
+    });
+
+    it('keeps existing Chinese user data untouched while chrome is English, and derives defaults lazily', async () => {
+      const folder = await folderRepository.create({ name: '我的目录' });
+      const note = await noteRepository.create({
+        folderId: folder.id,
+        title: '中文笔记标题',
+        content: '中文正文内容',
+      });
+      const blank = await noteRepository.create({ folderId: null, title: '', content: '' });
+
+      renderSidepanelApp();
+
+      fireEvent.click(await screen.findByTestId(`folder-toggle-${folder.id}`));
+      const noteItem = await screen.findByTestId(`note-item-${note.id}`);
+      expect(noteItem).toHaveTextContent('中文笔记标题');
+      expect(screen.getByTestId(`folder-row-${folder.id}`)).toHaveTextContent('我的目录');
+      expect(screen.getByTestId(`note-item-${blank.id}`)).toHaveTextContent('Untitled note');
+      expect(
+        screen.getByRole('button', { name: 'Copy Markdown: 中文笔记标题' }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: 'New note in this folder: 我的目录' }),
+      ).toBeInTheDocument();
+      expect(screen.getByTestId('note-count-stat')).toHaveTextContent('2 notes');
+
+      // Stored data is never localized or rewritten.
+      const stored = await noteRepository.list();
+      expect(stored.find((item) => item.id === blank.id)?.title).toBe('');
+      expect(stored.find((item) => item.id === note.id)?.title).toBe('中文笔记标题');
+      expect((await folderRepository.list())[0]?.name).toBe('我的目录');
+
+      // New notes keep an empty stored title; the English fallback is render-only.
+      fireEvent.click(screen.getByTestId('new-note-btn'));
+      await waitFor(async () => {
+        expect((await noteRepository.list()).length).toBe(3);
+      });
+      expect((await noteRepository.list()).every((item) => !item.title.includes('Untitled'))).toBe(
+        true,
+      );
+    });
+
+    it('localizes search, copy feedback, trash and folder dialogs', async () => {
+      const user = userEvent.setup();
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText: vi.fn().mockResolvedValue(undefined) },
+      });
+      const folder = await folderRepository.create({ name: 'Archive' });
+      const note = await noteRepository.create({
+        folderId: folder.id,
+        title: 'Alpha',
+        content: 'findme body',
+      });
+
+      renderSidepanelApp();
+
+      await screen.findByTestId(`folder-row-${folder.id}`);
+      await user.click(screen.getByTestId(`folder-toggle-${folder.id}`));
+      await screen.findByTestId(`note-item-${note.id}`);
+      await user.type(screen.getByTestId('global-search-input'), 'findme');
+      expect(await screen.findByText('1 matching note found')).toBeInTheDocument();
+      await user.click(screen.getByTestId(`search-copy-${note.id}`));
+      expect(await screen.findByText('Markdown content copied')).toBeInTheDocument();
+
+      await user.clear(screen.getByTestId('global-search-input'));
+      await user.type(screen.getByTestId('global-search-input'), 'zzzz');
+      expect(await screen.findByTestId('search-empty-state')).toHaveTextContent(
+        'No notes found containing "zzzz"',
+      );
+      await user.clear(screen.getByTestId('global-search-input'));
+
+      // Trash flow
+      await user.click(screen.getByTestId(`note-menu-${note.id}`));
+      await clickVisibleMenuItem('Delete');
+      expect(await screen.findByText('Moved to trash')).toBeInTheDocument();
+      await user.click(screen.getByTestId('trash-toggle-btn'));
+      const trash = await screen.findByTestId('trash-panel');
+      expect(trash).toHaveTextContent('Trash');
+      expect(within(trash).getByTestId('empty-trash-btn')).toHaveTextContent('Empty trash');
+      expect(within(trash).getByTestId('empty-trash-btn')).toBeEnabled();
+      expect(within(trash).getByText(/^Deleted /)).toBeInTheDocument();
+      await user.click(within(trash).getByTestId('empty-trash-btn'));
+      expect(
+        await screen.findByText('Permanently empty 1 note from the trash? This cannot be undone.'),
+      ).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      await user.click(screen.getByTestId('trash-back-btn'));
+
+      // Folder delete modal (empty folder variant + non-empty plural)
+      await user.click(screen.getByTestId(`folder-menu-${folder.id}`));
+      await clickVisibleMenuItem('Delete folder');
+      expect(await screen.findByTestId('delete-folder-modal-body')).toHaveTextContent(
+        'Delete the empty folder "Archive"?',
+      );
+    });
+
+    it('shows English save failure, retry and unsaved-delete confirmation', async () => {
+      const user = userEvent.setup();
+      const note = await noteRepository.create({
+        folderId: null,
+        title: '草稿',
+        content: 'init',
+      });
+
+      renderSidepanelApp();
+
+      await screen.findByTestId('wysiwyg-editor-host', {}, { timeout: 5000 });
+      await user.click(screen.getByTestId('note-more-menu-btn'));
+      await clickVisibleMenuItem('View Markdown source');
+      const textarea = await screen.findByTestId('markdown-source-textarea');
+      const failSpy = vi
+        .spyOn(noteRepository, 'updateContent')
+        .mockRejectedValue(new Error('Storage quota reached'));
+      fireEvent.change(textarea, { target: { value: 'draft that failed' } });
+
+      const alert = await screen.findByTestId('save-error-alert', {}, { timeout: 3000 });
+      expect(alert).toHaveTextContent('Save failed: Storage quota reached');
+      expect(screen.getByTestId('save-status')).toHaveTextContent('Save failed');
+      expect(screen.getByTestId('retry-save-btn')).toHaveTextContent('Retry now');
+      expect(screen.getByTestId('footer-retry-save-btn')).toHaveTextContent('Retry');
+
+      await user.click(screen.getByTestId(`note-menu-${note.id}`));
+      await clickVisibleMenuItem('Delete');
+      const confirmText = await screen.findByText(
+        'Autosave failed for this note. Deleting it will lose the unsaved draft. Discard changes and delete?',
+      );
+      const modalEl = confirmText.closest('.ant-modal-confirm') as HTMLElement;
+      expect(within(modalEl).getByText('Discard changes and delete')).toBeInTheDocument();
+      expect(within(modalEl).getByText('Cancel')).toBeInTheDocument();
+      fireEvent.click(within(modalEl).getByText('Cancel'));
+      expect(textarea).toHaveValue('draft that failed');
+
+      failSpy.mockRestore();
+      await user.click(screen.getByTestId('retry-save-btn'));
+      await waitFor(() => {
+        expect(screen.queryByTestId('save-error-alert')).not.toBeInTheDocument();
+      });
+      expect(screen.getByTestId('save-status')).toHaveTextContent('Saved');
+    });
+
+    it('shows English import lock banner and reload recovery', async () => {
+      const note = await noteRepository.create({ folderId: null, title: 'T', content: 'c' });
+      renderSidepanelApp();
+      await screen.findByTestId('wysiwyg-editor-host', {}, { timeout: 5000 });
+
+      await useWorkspaceStore.getState().prepareExternalImport('en-lock');
+      expect(await screen.findByTestId('import-lock-banner')).toHaveTextContent(
+        'An external backup import is running.',
+      );
+      expect(screen.getByTestId('save-status')).toHaveTextContent(
+        'Syncing external import (writes locked)...',
+      );
+      expect(screen.getByTestId('new-note-btn')).toBeDisabled();
+
+      await noteRepository.updateContent(note.id, { title: 'T2', content: 'c2' });
+      const listFailSpy = vi
+        .spyOn(noteRepository, 'list')
+        .mockRejectedValueOnce(new Error('io error'));
+      await useWorkspaceStore.getState().completeExternalImport('en-lock');
+
+      const reloadAlert = await screen.findByTestId('import-reload-error-alert');
+      expect(reloadAlert).toHaveTextContent('Kept read-only to protect your data');
+      expect(screen.getByTestId('retry-import-reload-btn')).toHaveTextContent('Reload workspace');
+      expect(screen.getByTestId('save-status')).toHaveTextContent(
+        'Workspace reload failed (editing locked)',
+      );
+
+      listFailSpy.mockRestore();
+      fireEvent.click(screen.getByTestId('retry-import-reload-btn'));
+      await waitFor(() => {
+        expect(screen.queryByTestId('import-reload-error-alert')).not.toBeInTheDocument();
+      });
+      expect(await screen.findByText('Reloaded the latest workspace data')).toBeInTheDocument();
     });
   });
 });

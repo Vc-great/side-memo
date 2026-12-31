@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import brandLogoUrl from '../../assets/brand/sidememo-logo.svg';
 
 interface BrandMarkProps {
@@ -10,7 +11,7 @@ export function BrandMark({ size = 24 }: BrandMarkProps) {
       src={brandLogoUrl}
       width={size}
       height={size}
-      alt="SideMemo 图标"
+      alt={t('sidepanel.brandAlt')}
       draggable={false}
       style={{ display: 'block', flexShrink: 0 }}
     />
