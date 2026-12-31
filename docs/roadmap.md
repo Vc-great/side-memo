@@ -44,14 +44,14 @@ SideMemo 采用分阶段迭代方式推进，每个阶段严格聚焦明确的�
 
 ---
 
-## Phase 2C：国际化（当前阶段）
+## Phase 2C：国际化（候选验收中，待维护者 Review 与合并）
 
 **目标**：在不改变业务行为、数据结构、存储键、备份协议、Extension ID 与最小权限的前提下，交付简体中文（`zh_CN`）与英文（`en`）双语界面。
 
 - 默认跟随浏览器 UI 语言，未支持语言（含繁体中文）回退英文；暂不做应用内手动切换语言设置，不引入第三语言。
 - 基于 `@wxt-dev/i18n` 建立 `src/locales/{en,zh_CN}.yml`、`_locales` 构建产物、`default_locale: "en"` 与共享 `src/i18n/` 工具层（locale 解析、AntD locale、`<html lang>`/标题、日期与数字格式化）。
-- 分任务本地化 Side Panel/文件树（#13）、编辑器（#14）、Options/备份/云端备份（#15），并以测试与发布门禁收口（#16）；错误码与展示文案分离。
-- 架构、文案审计清单与并行文件所有权矩阵见 `docs/design/phase-2c-i18n-architecture.md`。
+- 分任务本地化 Side Panel/文件树（#13）、编辑器（#14）、Options/备份/云端备份（#15），补齐英文开源文档与 Chrome Web Store 双语素材（#16），并以 CI 双语翻译门禁与真实扩展多语言 E2E 回归完成发布候选验收（#18）；错误码与展示文案分离。
+- 架构、文案审计清单与并行文件所有权矩阵见 `docs/design/phase-2c-i18n-architecture.md`，验收报告见 `docs/reports/phase-2c-acceptance.md`。
 
 ---
 

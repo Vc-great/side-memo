@@ -4,6 +4,19 @@
 
 ## [Unreleased]
 
+### 国际化（Phase 2C）
+
+- **简体中文（`zh_CN`）与英文（`en`）双语界面**（Epic #11，#12 / #13 / #14 / #15 / #16 / #18）
+  - 基于 `@wxt-dev/i18n` 接入双语语言包（`src/locales/en.yml`、`src/locales/zh_CN.yml`，共 540 条同步词条），Manifest 设置 `default_locale: "en"`；默认跟随 Chrome 浏览器 UI 语言，未支持语言（含繁体中文）自动回退英文，暂不提供应用内手动语言切换。
+  - 完成 Manifest 描述与操作标题、Side Panel 工作区/二级文件树/搜索/回收站/弹窗、Milkdown Crepe 编辑器悬浮工具栏/代码块提示/安全外链拦截提示，以及 Options 设置页/本地 JSON 备份恢复/Dropbox 云端备份卡片与状态栏的全量双语本地化，并保持错误码与展示文案分离。
+  - 严格保持原有最小权限（`sidePanel`、`storage` 与按需 `optional_permissions: ["identity"]`）、零 `host_permissions`、固定 Extension ID（`focchnhijoccdbhdfhdngbkaheafbkjh`）与 `sidememo:v1:*` 本地数据结构，完全向后兼容 v0.2.0 本地数据。
+  - 修复 Options 设置页在 `320px` 窄屏下英文长标签因 `white-space: nowrap` 导致的横向溢出问题。
+- **CI 双语翻译门禁与真实扩展多语言 E2E 回归**（#18）
+  - 新增 `pnpm verify:i18n`（`scripts/verify-i18n-catalogs.mjs`）并接入 GitHub Actions CI，强校验仅允许 `en.yml` 与 `zh_CN.yml`、双语 key 集合 100% 一致、非空值、占位符一致、禁止原始 key 或未解析 `__MSG_*__` 直出，以及 UI 源码零漏译硬编码中文。
+  - 增强 Playwright 真实扩展 E2E 夹具的跨平台语言切换支持，新增 `tests/e2e/i18n.spec.ts` 覆盖中/英/`fr`/`zh-TW` 回退、英文 `320–1600px` 响应式与跨 `768px` 无损缩放、v0.2.0 升级兼容与零外部网络请求审计。
+- **英文开源文档与 Chrome Web Store 双语上架素材**（#16）
+  - 新增英文开源文档 `README.en.md`、英文隐私政策 `PRIVACY.en.md`、英文商店文案 `store/chrome-web-store/listing-en.md`、双语 1280×800 真实截图及 `docs/guides/cws-localization-checklist.md`。
+
 ## [0.2.0] - 2026-12-21
 
 ### 新功能
