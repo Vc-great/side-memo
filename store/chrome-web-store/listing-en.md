@@ -99,8 +99,8 @@ https://github.com/Vc-great/side-memo/blob/main/PRIVACY.en.md
 
 Under Chrome Web Store's definition of data collection:
 
-- **When Dropbox cloud backup is disabled**: All notes and preferences stay exclusively in local `chrome.storage.local`; zero data leaves the device.
-- **When the user actively connects Dropbox cloud backup**:
+- **When Dropbox is not connected (default)**: All notes and preferences stay exclusively in local `chrome.storage.local` with zero external network requests and zero data leaving the device.
+- **When the user actively connects Dropbox** (even if automatic backup is paused, background uploads stop, while manual actions such as Back up now, status checks, or manual restore still communicate with Dropbox until disconnected):
   - The backup file (`/sidememo-backup-v1.json`) is uploaded over HTTPS directly from the browser to the **user's own Dropbox App Folder**. OAuth 2.0 + PKCE tokens and account ID (if returned) are stored locally in `chrome.storage.local` and never sent to the developer.
   - Disclose as applicable on the Dashboard Data Usage form:
     - **Website content / User-generated content**: Only if the user enables optional Dropbox backup, notes are backed up to the user's own Dropbox App Folder. The developer does not collect, store, or access user data.

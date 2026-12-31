@@ -101,8 +101,8 @@ https://github.com/Vc-great/side-memo/blob/main/PRIVACY.md
 
 依据 Chrome Web Store 官方「收集（Collection）」定义（数据是否离开用户设备传输至开发者或第三方服务器）：
 
-- **未启用 Dropbox 云端备份时**：所有笔记与配置均仅保存在用户本机 `chrome.storage.local`，不产生任何外部传输。
-- **用户主动启用可选 Dropbox 云端备份时**：
+- **未连接 Dropbox 时（默认状态）**：所有笔记与配置均仅保存在用户本机 `chrome.storage.local`，100% 离线、零外部网络请求、不产生任何外部传输。
+- **用户主动连接 Dropbox 后**（即使暂停自动备份，后台自动上传停止，但用户主动点击立即备份、刷新检查或手动恢复仍会与 Dropbox 通信，直至断开连接）：
   - 用户笔记与文件夹备份文件（`/sidememo-backup-v1.json`）仅在用户主动授权后，由浏览器通过 HTTPS 直接上传至**用户本人的 Dropbox App Folder**；授权过程使用 Dropbox OAuth 2.0 + PKCE 获取用户的 Dropbox 令牌与账户 ID（仅存本机，不传给开发者）。
   - 在 CWS 后台 Data Usage 表单中，请如实评估并勾选：
     - **Website content / User-generated content**（如后台按「用户主动触发向第三方云存储写入笔记内容」要求披露）：说明仅在用户主动开启可选 Dropbox 备份时，将用户笔记备份至用户自有 Dropbox App Folder；开发者不收集、不存储、不访问用户数据。

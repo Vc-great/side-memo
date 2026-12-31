@@ -15,7 +15,7 @@ SideMemo is a **local-first**, open-source Chrome side panel notes extension. Th
 - **No Developer-Hosted Backend**: The SideMemo developer does not operate any backend server to store, sync, or relay user notes. The developer cannot access, view, or recover any of your note content.
 - **Zero Telemetry and Zero Tracking**: The extension contains no analytics, crash reporting, behavioral tracking, advertising SDKs, or device fingerprinting. It does not collect your browsing history, webpage content, or search queries.
 - **Zero Remote Code**: All UI, logic, and static assets are bundled locally inside the extension package. No external scripts, external fonts, or CDN resources are loaded.
-- **100% Offline When Cloud Backup Is Disabled**: If you do not actively enable Dropbox cloud backup, the extension makes zero external network requests.
+- **100% Offline When Dropbox Is Not Connected**: By default, when Dropbox is not connected, the extension makes zero external network requests. If you connect Dropbox and later pause automatic backup, automatic background uploads stop, while manual actions you trigger (such as Back up now, status checks, or manual restore) still communicate with Dropbox until you disconnect.
 
 ---
 
