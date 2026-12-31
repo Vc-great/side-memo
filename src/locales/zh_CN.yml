@@ -400,5 +400,21 @@ backup:
     lockFailed: '无法创建导入独占锁：$1'
 
 # ==== T04 #14 region: namespace `editor` (only T04 edits this region) ====
+editor:
+  aria:
+    bodyEditor: '笔记正文编辑器'
+    sourceEditor: 'Markdown 源码编辑器'
+  source:
+    title: 'Markdown 源码模式'
+    copy: '复制源码'
+    exit: '返回所见即所得'
+    placeholder: '在此编辑原始 Markdown 源码...'
+  code:
+    copyDone: '已复制'
+    plainText: '纯文本'
+  link:
+    blockedEmpty: '已拦截空链接。'
+    blockedInvalid: '已拦截无效的链接地址。'
+    blockedUnsupported: '已拦截不支持的链接协议，仅允许 http、https 和 mailto 链接。'
 
 # ==== end of regions ====

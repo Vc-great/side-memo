@@ -21,7 +21,8 @@ import '@milkdown/crepe/theme/common/table.css';
 import '@milkdown/crepe/theme/frame.css';
 import { Button } from 'antd';
 import { useEffect, useRef, type RefObject } from 'react';
-import { ZH_CN_CREPE_LOCALE } from './crepeLocale';
+import { t } from '@/i18n';
+import { getCrepeLocaleConfig } from './crepeLocale';
 import { CURATED_LANGUAGES } from './curatedLanguages';
 import { openSafeExternalLink } from './linkSecurity';
 import styles from './MarkdownEditor.module.css';
@@ -134,12 +135,13 @@ export function MarkdownEditor({
     const mountNode = document.createElement('div');
     hostEl.appendChild(mountNode);
 
+    const crepeLocale = getCrepeLocaleConfig();
     const crepe = new CrepeBuilder({
       root: mountNode,
       defaultValue: initialValueRef.current,
       preserveSource: true,
-      ariaLabel: '笔记正文编辑器',
-      locale: ZH_CN_CREPE_LOCALE,
+      ariaLabel: t('editor.aria.bodyEditor'),
+      locale: crepeLocale,
     })
       .addFeature(cursor)
       .addFeature(listItem)
@@ -149,7 +151,8 @@ export function MarkdownEditor({
       .addFeature(toolbar)
       .addFeature(codeMirror, {
         languages: CURATED_LANGUAGES,
-        copyText: ZH_CN_CREPE_LOCALE['code.copy'],
+        copyText: crepeLocale['code.copy'],
+        noLanguageText: crepeLocale['code.noLanguage'],
       })
       .addFeature(table);
 
@@ -340,7 +343,7 @@ export function MarkdownEditor({
       {sourceMode && (
         <div className={styles.sourceContainer} data-testid="source-mode-container">
           <div className={styles.sourceHeader} data-testid="source-mode-header">
-            <span className={styles.sourceTitle}>Markdown 源码模式</span>
+            <span className={styles.sourceTitle}>{t('editor.source.title')}</span>
             <div className={styles.sourceActions}>
               <Button
                 size="small"
@@ -348,7 +351,7 @@ export function MarkdownEditor({
                 onClick={handleCopySource}
                 data-testid="copy-source-btn"
               >
-                复制源码
+                {t('editor.source.copy')}
               </Button>
               {onExitSourceMode && (
                 <Button
@@ -358,7 +361,7 @@ export function MarkdownEditor({
                   onClick={onExitSourceMode}
                   data-testid="exit-source-mode-btn"
                 >
-                  返回所见即所得
+                  {t('editor.source.exit')}
                 </Button>
               )}
             </div>
@@ -367,12 +370,12 @@ export function MarkdownEditor({
           <textarea
             className={styles.sourceTextarea}
             data-testid="markdown-source-textarea"
-            aria-label="Markdown 源码编辑器"
+            aria-label={t('editor.aria.sourceEditor')}
             aria-readonly={readOnly ? 'true' : undefined}
             readOnly={readOnly}
             disabled={readOnly}
             value={value}
-            placeholder="在此编辑原始 Markdown 源码..."
+            placeholder={t('editor.source.placeholder')}
             onChange={(event) => {
               if (!readOnly) {
                 onChange(event.target.value);
