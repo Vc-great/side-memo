@@ -1,6 +1,7 @@
 import { ArrowLeftOutlined, DeleteOutlined, RollbackOutlined } from '@ant-design/icons';
 import { Button, Modal, Popconfirm, Tooltip } from 'antd';
 import { useState } from 'react';
+import { formatDateTime, formatNumber, t } from '@/i18n';
 import type { Note } from '@/schemas/notes';
 import styles from './TrashPanel.module.css';
 
@@ -15,13 +16,13 @@ export interface TrashPanelProps {
 
 function formatDeletedAt(iso: string | null): string {
   if (iso === null) {
-    return '未知时间';
+    return t('tree.trash.unknownTime');
   }
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) {
     return iso;
   }
-  return date.toLocaleString('zh-CN', {
+  return formatDateTime(date, {
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -55,17 +56,17 @@ export function TrashPanel({
     <div className={styles.container} data-testid="trash-panel">
       <div className={styles.header}>
         <div className={styles.headerLeft}>
-          <Tooltip title="返回文件树" mouseEnterDelay={0.2}>
+          <Tooltip title={t('tree.trash.back')} mouseEnterDelay={0.2}>
             <Button
               type="text"
               icon={<ArrowLeftOutlined />}
               className={styles.backIconBtn}
-              aria-label="返回文件树"
+              aria-label={t('tree.trash.back')}
               onClick={onBackToTree}
               data-testid="trash-back-btn"
             />
           </Tooltip>
-          <h2 className={styles.title}>回收站</h2>
+          <h2 className={styles.title}>{t('tree.trash.title')}</h2>
           <span className={styles.countBadge}>({trashedNotes.length})</span>
         </div>
 
@@ -76,25 +77,27 @@ export function TrashPanel({
           onClick={() => setConfirmEmptyOpen(true)}
           data-testid="empty-trash-btn"
         >
-          清空回收站
+          {t('tree.trash.emptyAction')}
         </Button>
       </div>
 
       {trashedNotes.length === 0 ? (
         <div className={styles.emptyState} data-testid="trash-empty-state">
-          回收站为空，已删除的笔记会暂存在这里。
+          {t('tree.trash.emptyState')}
         </div>
       ) : (
         <div className={styles.list}>
           {trashedNotes.map((note) => {
-            const titleLabel = note.title.trim().length > 0 ? note.title : '无标题笔记';
+            const titleLabel = note.title.trim().length > 0 ? note.title : t('tree.untitledNote');
             return (
               <div key={note.id} className={styles.item} data-testid={`trash-item-${note.id}`}>
                 <div className={styles.itemHeader}>
                   <div className={styles.itemTitle} title={titleLabel}>
                     {titleLabel}
                   </div>
-                  <div className={styles.itemMeta}>删除于 {formatDeletedAt(note.deletedAt)}</div>
+                  <div className={styles.itemMeta}>
+                    {t('tree.trash.deletedAt', [formatDeletedAt(note.deletedAt)])}
+                  </div>
                 </div>
                 <div className={styles.itemActions}>
                   <Button
@@ -103,13 +106,13 @@ export function TrashPanel({
                     onClick={() => void onRestore(note.id)}
                     data-testid="trash-restore-btn"
                   >
-                    恢复
+                    {t('tree.trash.restore')}
                   </Button>
                   <Popconfirm
-                    title="彻底删除这条笔记？"
-                    description="彻底删除后将无法恢复。"
-                    okText="彻底删除"
-                    cancelText="取消"
+                    title={t('tree.trash.hardDeleteTitle')}
+                    description={t('tree.trash.hardDeleteDesc')}
+                    okText={t('tree.trash.hardDelete')}
+                    cancelText={t('tree.cancel')}
                     disabled={writeLocked}
                     okButtonProps={{ danger: true }}
                     onConfirm={() => void onHardDelete(note.id)}
@@ -120,7 +123,7 @@ export function TrashPanel({
                       icon={<DeleteOutlined />}
                       data-testid="trash-hard-delete-btn"
                     >
-                      彻底删除
+                      {t('tree.trash.hardDelete')}
                     </Button>
                   </Popconfirm>
                 </div>
@@ -133,16 +136,16 @@ export function TrashPanel({
       {confirmEmptyOpen && (
         <Modal
           open
-          title="清空回收站"
-          okText="确认清空"
-          cancelText="取消"
+          title={t('tree.trash.emptyAction')}
+          okText={t('tree.trash.emptyOk')}
+          cancelText={t('tree.cancel')}
           okButtonProps={{ danger: true }}
           confirmLoading={emptying}
           onCancel={() => setConfirmEmptyOpen(false)}
           onOk={() => void handleEmptyTrash()}
         >
           <p style={{ margin: 0 }}>
-            确定永久清空回收站中的 {trashedNotes.length} 篇笔记吗？此操作无法撤销。
+            {t('tree.trash.emptyConfirm', trashedNotes.length, [formatNumber(trashedNotes.length)])}
           </p>
         </Modal>
       )}

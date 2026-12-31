@@ -227,6 +227,7 @@
 }
 
 .searchHeader {
+  overflow-wrap: anywhere;
   padding: 4px 4px 8px;
   font-size: var(--sm-font-size-secondary);
   color: var(--sm-text-muted);
