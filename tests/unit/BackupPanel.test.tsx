@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App as AntdApp, ConfigProvider } from 'antd';
+import enUS from 'antd/locale/en_US';
 import zhCN from 'antd/locale/zh_CN';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
@@ -18,6 +19,7 @@ import { SCHEMA_VERSION, type BackupPayload } from '@/schemas/notes';
 import { subscribeWorkspaceImportSync } from '@/services/workspaceImportSync';
 import { createWorkspaceStore } from '@/stores/workspaceStore';
 import { sideMemoTheme } from '@/styles/theme';
+import { mockBrowserI18nLocale } from './i18nTestUtils';
 
 function renderBackupPanel(onDataChanged?: () => void) {
   return render(
@@ -634,5 +636,113 @@ describe('BackupPanel', () => {
     const storedTitles = (await noteRepository.list()).map((n) => n.title);
     expect(storedTitles).toContain('选项页 A 导入笔记');
     expect(storedTitles).not.toContain('选项页 B 导入笔记');
+  });
+});
+
+describe.each([['en'], ['de']])('BackupPanel in English (ui language %s)', (uiLanguage) => {
+  beforeEach(() => {
+    fakeBrowser.reset();
+    mockBrowserI18nLocale(uiLanguage);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function renderEnglishPanel() {
+    return render(
+      <ConfigProvider locale={enUS} theme={sideMemoTheme}>
+        <AntdApp>
+          <BackupPanel />
+        </AntdApp>
+      </ConfigProvider>,
+    );
+  }
+
+  it('localizes stats, export success and invalid JSON validation errors', async () => {
+    const user = userEvent.setup();
+    await noteRepository.create({ title: 'Weekly', content: 'notes' });
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(() => 'blob:sidememo-export');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+    const { container } = renderEnglishPanel();
+    await waitFor(() => {
+      expect(screen.getByTestId('backup-stat-notes')).toHaveTextContent('1');
+    });
+    expect(screen.getByTestId('backup-export-btn')).toHaveTextContent('Export JSON backup');
+    expect(screen.getByTestId('backup-import-btn')).toHaveTextContent('Import JSON backup');
+
+    await user.click(screen.getByTestId('backup-export-btn'));
+    const success = await screen.findByTestId('backup-success-alert');
+    expect(success).toHaveTextContent('JSON backup exported');
+    expect(success).toHaveTextContent('1 active notes');
+
+    await user.upload(
+      screen.getByTestId('backup-file-input') as HTMLInputElement,
+      createJsonFile('{ invalid json !!!', 'broken.json'),
+    );
+    const error = await screen.findByTestId('backup-error-alert');
+    expect(error).toHaveTextContent('Backup file validation failed; local data was not changed');
+    expect(error).toHaveTextContent('is not valid JSON');
+    expect(container.textContent ?? '').not.toMatch(/[\u4e00-\u9fff]/);
+  });
+
+  it('shows honest replace-import risk wording and an explicit English confirm button', async () => {
+    const user = userEvent.setup();
+    const now = '2026-12-19T13:00:00.000Z';
+    const payload: BackupPayload = {
+      app: 'SideMemo',
+      schemaVersion: 1,
+      exportedAt: now,
+      folders: [],
+      notes: [
+        {
+          id: crypto.randomUUID(),
+          folderId: crypto.randomUUID(),
+          title: 'Orphan',
+          content: 'x',
+          pinned: false,
+          createdAt: now,
+          updatedAt: now,
+          revision: 1,
+          deletedAt: null,
+        },
+      ],
+    };
+    renderEnglishPanel();
+    await user.upload(
+      screen.getByTestId('backup-file-input') as HTMLInputElement,
+      createJsonFile(JSON.stringify(payload)),
+    );
+    const modal = await screen.findByTestId('backup-import-confirm-modal');
+    expect(within(modal).getByTestId('backup-confirm-import-btn')).toHaveTextContent(
+      'Confirm merge import',
+    );
+    expect(within(modal).getByTestId('backup-orphan-warning')).toHaveTextContent(
+      '1 notes have a missing or deleted folder',
+    );
+    expect(modal).toHaveTextContent('Merge import (recommended)');
+
+    await user.click(within(modal).getByTestId('backup-mode-replace'));
+    const warning = within(modal).getByTestId('backup-replace-warning');
+    expect(warning).toHaveTextContent('Warning: replace import overwrites');
+    expect(warning).toHaveTextContent('no cross-key atomic transactions');
+    expect(warning).toHaveTextContent('Export a backup of your current data first');
+    expect(within(modal).getByTestId('backup-confirm-import-btn')).toHaveTextContent(
+      'Confirm replace import',
+    );
+    expect(modal.textContent ?? '').not.toMatch(/[\u4e00-\u9fff]/);
+  });
+
+  it('localizes repository error messages while keeping stable error codes', () => {
+    let caught: unknown;
+    try {
+      backupRepository.parseAndValidateBackup('not json');
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toMatchObject({ code: 'INVALID_JSON' });
+    expect((caught as Error).message).toMatch(/^The backup file is not valid JSON: /);
   });
 });

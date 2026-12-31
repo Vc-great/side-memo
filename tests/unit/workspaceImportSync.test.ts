@@ -10,11 +10,13 @@ import {
   type WorkspaceImportLockRecord,
 } from '@/services/workspaceImportSync';
 import { createWorkspaceStore, WorkspaceWriteLockedError } from '@/stores/workspaceStore';
+import { mockBrowserI18nLocale } from './i18nTestUtils';
 
 describe('workspaceImportSync (R09 multi-instance & exclusive lock)', () => {
   beforeEach(() => {
     fakeBrowser.reset();
     vi.restoreAllMocks();
+    mockBrowserI18nLocale('zh-CN');
   });
 
   afterEach(() => {

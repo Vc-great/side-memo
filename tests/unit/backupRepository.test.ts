@@ -20,6 +20,7 @@ import {
 } from '@/repositories/workspacePrefsRepository';
 import { SCHEMA_VERSION, type BackupPayload } from '@/schemas/notes';
 import type { StorageClient } from '@/types/storage';
+import { mockBrowserI18nLocale } from './i18nTestUtils';
 
 describe('backupRepository and workspacePrefsRepository', () => {
   const folderRepository = createFolderRepository();
@@ -30,6 +31,7 @@ describe('backupRepository and workspacePrefsRepository', () => {
   beforeEach(() => {
     fakeBrowser.reset();
     vi.restoreAllMocks();
+    mockBrowserI18nLocale('zh-CN');
   });
 
   it('exports full backup payload including active and soft-deleted folders and notes', async () => {

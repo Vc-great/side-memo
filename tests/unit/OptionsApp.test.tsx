@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App as AntdApp, ConfigProvider } from 'antd';
+import enUS from 'antd/locale/en_US';
 import zhCN from 'antd/locale/zh_CN';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
@@ -9,6 +10,7 @@ import { folderRepository } from '@/repositories/folderRepository';
 import { noteRepository } from '@/repositories/noteRepository';
 import { storageProbeRepository } from '@/repositories/storageProbeRepository';
 import { sideMemoTheme } from '@/styles/theme';
+import { mockBrowserI18nLocale } from './i18nTestUtils';
 
 function renderOptionsApp() {
   return render(
@@ -120,5 +122,63 @@ describe('Options App', () => {
     const refreshAlert = await screen.findByTestId('options-probe-error');
     expect(refreshAlert).toHaveTextContent('读取存储诊断状态失败');
     expect(refreshAlert).toHaveTextContent('Manual refresh failed');
+  });
+});
+
+describe.each([
+  ['en', 'en'],
+  ['zh-TW (unsupported, falls back to English)', 'zh-TW'],
+  ['de (unsupported, falls back to English)', 'de'],
+])('Options App in English: %s', (_label, uiLanguage) => {
+  beforeEach(() => {
+    fakeBrowser.reset();
+    mockBrowserI18nLocale(uiLanguage);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('renders the settings page, summary and diagnostics in English without Chinese residue', async () => {
+    const folder = await folderRepository.create({ name: 'Work' });
+    await noteRepository.create({
+      title: 'Architecture',
+      content: 'local-first',
+      folderId: folder.id,
+    });
+    const trashed = await noteRepository.create({ title: 'Old' });
+    await noteRepository.softDelete(trashed.id);
+
+    const { container } = render(
+      <ConfigProvider locale={enUS} theme={sideMemoTheme}>
+        <AntdApp>
+          <OptionsApp />
+        </AntdApp>
+      </ConfigProvider>,
+    );
+
+    expect(screen.getByRole('heading', { name: 'SideMemo Settings' })).toBeInTheDocument();
+    expect(screen.getByTestId('options-subtitle')).toHaveTextContent(
+      'Cloud backup, local data management and storage diagnostics',
+    );
+    expect(screen.getByTestId('options-privacy-policy-link')).toHaveTextContent(
+      'View the full privacy policy (PRIVACY.md)',
+    );
+    expect(screen.getByTestId('options-summary-card')).toHaveTextContent('Manifest V3');
+    expect(screen.getByTestId('options-summary-card')).toHaveTextContent('sends no telemetry');
+
+    await waitFor(() => {
+      expect(screen.getByTestId('options-notes-stats')).toHaveTextContent(
+        'Active folders 1 · Active notes 1 · Trashed notes 1',
+      );
+      expect(screen.getByTestId('options-probe-empty')).toHaveTextContent(
+        'No stored verification record yet.',
+      );
+      expect(screen.getByTestId('options-cloud-diag-summary')).toHaveTextContent(
+        'Dropbox (App Folder) · Not connected',
+      );
+    });
+    expect(screen.getByTestId('options-cloud-diag-meta')).toHaveTextContent('rev:none');
+    expect(container.textContent ?? '').not.toMatch(/[\u4e00-\u9fff]/);
   });
 });
