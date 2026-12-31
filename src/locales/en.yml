@@ -1,0 +1,16 @@
+# Shared / infrastructure messages only (owned by T01).
+# Module messages are added by downstream tasks under their own top-level namespace.
+manifest:
+  description: A lightweight, local-first Chrome side panel notes extension.
+  actionTitle: Open SideMemo
+document:
+  sidepanelTitle: SideMemo
+  optionsTitle: SideMemo Settings
+
+# ==== T02 #13 region: namespaces `sidepanel`, `tree` (add entries below; only T02 edits this region) ====
+
+# ==== T03 #15 region: namespaces `options`, `backup`, `cloudBackup` (only T03 edits this region) ====
+
+# ==== T04 #14 region: namespace `editor` (only T04 edits this region) ====
+
+# ==== end of regions ====

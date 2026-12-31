@@ -37,14 +37,15 @@ if (requireReleaseConfig) {
 // See https://wxt.dev/api/config.html
 export default defineConfig({
   srcDir: 'src',
-  modules: ['@wxt-dev/module-react'],
+  modules: ['@wxt-dev/module-react', '@wxt-dev/i18n/module'],
   manifest: {
     name: 'SideMemo',
     short_name: 'SideMemo',
-    description: '轻量级、本地优先的 Chrome 侧边栏笔记扩展。',
+    default_locale: 'en',
+    description: '__MSG_manifest_description__',
     minimum_chrome_version: '116',
     action: {
-      default_title: '打开 SideMemo',
+      default_title: '__MSG_manifest_actionTitle__',
       default_icon: {
         16: 'icon/16.png',
         24: 'icon/24.png',
