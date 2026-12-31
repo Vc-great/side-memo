@@ -1,5 +1,7 @@
 # SideMemo 隐私政策（Privacy Policy）
 
+> 语言：[简体中文](PRIVACY.md) | [English](PRIVACY.en.md)
+
 **生效日期**：2026-12-21  
 **适用产品**：SideMemo Chrome 扩展程序（Manifest V3）  
 **开源仓库**：https://github.com/Vc-great/side-memo

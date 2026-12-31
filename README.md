@@ -4,21 +4,23 @@
 
 # SideMemo
 
+> 语言：[简体中文](README.md) | [English](README.en.md)
+
 SideMemo 是一个轻量级、本地优先（Local-first）的开源 Chrome 侧边栏笔记扩展，基于 Manifest V3 与 WXT 构建。
 
-> **当前阶段：Phase 2B V1（Dropbox 云端备份与恢复）**
-> 本阶段在保持本地优先（Local-first）核心架构不变的前提下，正式交付可选的 Dropbox 专属应用目录云端备份与恢复能力：OAuth 2.0 + PKCE 授权、Singleflight Token 自动刷新、5 秒防抖自动备份与启动指纹对账、Dropbox `rev` 条件写入冲突保护、合并/覆盖云端恢复与 Side Panel 底部状态反馈。未连接 Dropbox 时保持 100% 本地离线与零网络请求。
+> **当前状态：Phase 2C 双语国际化开发中（候选阶段，尚未正式发版）**
+> 本分支在 Phase 2B V1（可选 Dropbox 专属应用目录云端备份与恢复）基础上集成中英双语支持：默认跟随浏览器 UI 语言，仅支持**简体中文（`zh_CN`）与英文（`en`）**，未支持语言（含繁体中文）自动回退英文；当前阶段暂不做应用内手动切换语言。未连接 Dropbox 时保持 100% 本地离线与零网络请求。
 
 ## 核心功能（Phase 2A + Phase 2B V1）
 
 - **严格二级文件树**：根目录支持一级文件夹与根目录笔记，文件夹下仅支持二级笔记（禁止多级嵌套）；支持目录新建/重命名/删除（非空目录默认将子笔记移回根目录防误删）、笔记新建/置顶/移动、展开状态与上次打开笔记自动恢复。
-- **所见即所得 Markdown 编辑器**：基于 Milkdown Crepe（`CrepeBuilder`）构建，支持 CommonMark + GFM（标题、列表、任务列表、引用、表格、15 种精选语言代码块语法高亮）、选区悬浮格式化工具栏、中文界面标签与 Markdown 源码视图切换，并以纯 Markdown 字符串作为唯一持久化格式（`preserveSource: true`）。
+- **所见即所得 Markdown 编辑器**：基于 Milkdown Crepe（`CrepeBuilder`）构建，支持 CommonMark + GFM（标题、列表、任务列表、引用、表格、15 种精选语言代码块语法高亮）、选区悬浮格式化工具栏、中英双语界面标签与 Markdown 源码视图切换，并以纯 Markdown 字符串作为唯一持久化格式（`preserveSource: true`）。
 - **可靠自动保存**：防抖落盘 + 单笔记串行写入队列 + 切笔记/切模式/页面隐藏强制刷盘；存储异常时完整保留内存草稿并提供手动重试。
 - **全局实时搜索**：同时匹配标题与正文，结果直接展示所属目录名称与正文摘要，点击即可定位编辑。
 - **简易回收站与防孤儿恢复**：删除笔记软删除进入回收站，支持恢复（若原目录已删则自动回退至根目录）、单条彻底删除与清空回收站。
 - **备份恢复与导出**：支持侧边栏单篇导出 `.md` 文件；Options 页面提供全量 JSON 备份导出、导入前严格 Schema 校验与摘要预览，以及“合并导入 / 覆盖导入”双模式显式确认。
-- **Dropbox 云端备份与恢复（可选，Phase 2B V1）**：通过 OAuth 2.0 + PKCE（S256）连接用户自有 Dropbox App Folder（`/sidememo-backup-v1.json`），支持自动备份（5 秒防抖 + 跨页面串行 + 启动一致性对账）、立即备份、`WriteMode.update(expectedRev)` 版本冲突保护、其他设备备份读取/恢复与显式主设备接管，以及 Side Panel 底部简洁云端状态反馈；断开连接绝不删除本地笔记或云端备份文件。
-- **全宽度响应式与最小权限**：实时适配 `320–479px`（窄屏单栏）、`480–767px`（常规单栏）与 `768–1600px`（宽屏左右分栏），拖动跨断点不卸载编辑器、不丢失草稿；仅声明 `sidePanel` 与 `storage` 两项默认权限，按需申请 `optional_permissions: ["identity"]`，零 `host_permissions`、零远程代码、零遥测。
+- **Dropbox 云端备份与恢复（可选，Phase 2B V1）**：通过 OAuth 2.0 + PKCE（S256）连接用户自有 Dropbox App Folder（`/sidememo-backup-v1.json`，明文 JSON 存储，非端到端加密），支持单主设备自动备份（5 秒防抖 + 跨页面串行 + 启动一致性对账）、立即备份、`WriteMode.update(expectedRev)` 版本冲突保护、其他设备手动读取/恢复（非实时双向同步）与显式主设备接管，以及 Side Panel 底部简洁云端状态反馈；断开连接绝不删除本地笔记或云端备份文件。
+- **双语界面与最小权限（Phase 2C 开发中）**：支持简体中文（`zh_CN`）与英文（`en`），默认跟随浏览器语言，未支持语言（含繁体中文）回退英文，暂不提供应用内切换；实时适配 `320–479px`（窄屏单栏）、`480–767px`（常规单栏）与 `768–1600px`（宽屏左右分栏），拖动跨断点不卸载编辑器、不丢失草稿；仅声明 `sidePanel` 与 `storage` 两项默认权限，按需申请 `optional_permissions: ["identity"]`，零 `host_permissions`、零远程代码、零遥测。
 
 ## 技术栈
 
@@ -27,8 +29,8 @@ SideMemo 是一个轻量级、本地优先（Local-first）的开源 Chrome 侧�
 - **前端框架**：React 19 + TypeScript（`strict` 模式）
 - **状态管理与数据校验**：Zustand v5 + Zod v4
 - **Markdown 编辑器**：Milkdown Crepe（`@milkdown/crepe` `CrepeBuilder` 按需组合 8 项核心特性 + 15 种精选按需加载 CodeMirror 6 语言包）
-- **UI 与样式**：Ant Design v6（默认主题算法 + `zh_CN` 简体中文，统一 14px UI 正文 / 15–16px 编辑器正文 / 13px 辅助 / 15–16px 卡片标题 / 18px 页面标题 / 32px 控件高度）+ CSS Modules（原生 CSS Grid / Flexbox / Media Queries，断点 `320–479px` / `480–767px` / `768px+`）
-- **本地存储**：Chrome Storage API（`chrome.storage.local`，经由 Repository 边界与严格命名空间前缀访问）
+- **UI 与样式**：Ant Design v6（默认主题算法 + `@wxt-dev/i18n` 双语 `zh_CN` / `en_US`，统一 14px UI 正文 / 15–16px 编辑器正文 / 13px 辅助 / 15–16px 卡片标题 / 18px 页面标题 / 32px 控件高度）+ CSS Modules（原生 CSS Grid / Flexbox / Media Queries，断点 `320–479px` / `480–767px` / `768px+`）
+- **本地存储**：Chrome Storage API（`chrome.storage.local`，默认配额约 10 MB，无跨键 ACID 事务；经由 Repository 边界与严格命名空间前缀访问）
 - **包管理**：pnpm（通过 `pnpm-lock.yaml` 锁定依赖）
 - **代码规范**：ESLint + Prettier
 - **测试体系**：Vitest（单元测试 + `@webext-core/fake-browser`）+ Playwright（真实构建产物 E2E 测试）
@@ -153,8 +155,10 @@ side-memo/
 
 ## 文档导航
 
-- [隐私政策（PRIVACY.md）](PRIVACY.md)
-- [Chrome Web Store 上架素材与提审指南](store/chrome-web-store/listing-zh-CN.md)
+- [英文 README（README.en.md）](README.en.md)
+- [隐私政策（PRIVACY.md）](PRIVACY.md) | [English Privacy Policy（PRIVACY.en.md）](PRIVACY.en.md)
+- [Chrome Web Store 上架素材与中文提审指南](store/chrome-web-store/listing-zh-CN.md) | [English Listing](store/chrome-web-store/listing-en.md)
+- [Chrome Web Store 本地化上架清单](docs/guides/cws-localization-checklist.md)
 - [系统架构说明](docs/architecture.md)
 - [分阶段开发路线](docs/roadmap.md)
 - [Phase 2A 产品与技术设计文档](docs/design/phase-2a-product-design.md)
