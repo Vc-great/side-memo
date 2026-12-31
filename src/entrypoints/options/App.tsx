@@ -261,11 +261,11 @@ export default function App() {
           data-testid="options-summary-card"
         >
           <Descriptions
+            className={styles.descriptions}
             size="small"
             column={1}
             bordered
             styles={{
-              label: { whiteSpace: 'nowrap' },
               content: { wordBreak: 'break-word' },
             }}
           >
@@ -331,11 +331,11 @@ export default function App() {
           <div className={styles.diagnosticsNote}>{t('options.diagnostics.note')}</div>
 
           <Descriptions
+            className={styles.descriptions}
             size="small"
             column={1}
             colon={false}
             styles={{
-              label: { whiteSpace: 'nowrap' },
               content: { wordBreak: 'break-word' },
             }}
           >
