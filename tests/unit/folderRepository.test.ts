@@ -3,6 +3,7 @@ import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { createFolderRepository, FOLDERS_KEY_PREFIX } from '@/repositories/folderRepository';
 import { createNoteRepository } from '@/repositories/noteRepository';
 import { createWorkspacePrefsRepository, META_KEY } from '@/repositories/workspacePrefsRepository';
+import { mockBrowserI18nLocale } from './i18nTestUtils';
 
 describe('folderRepository', () => {
   const folderRepository = createFolderRepository();
@@ -12,6 +13,7 @@ describe('folderRepository', () => {
   beforeEach(() => {
     fakeBrowser.reset();
     vi.restoreAllMocks();
+    mockBrowserI18nLocale('zh-CN');
   });
 
   it('creates folders with stable UUID, incremental sortOrder, no parentId, and initializes schema meta', async () => {
@@ -144,5 +146,20 @@ describe('folderRepository', () => {
     expect(folders).toEqual([validFolder]);
     await expect(folderRepository.getById('corrupt-1')).resolves.toBeNull();
     expect(warnSpy).toHaveBeenCalled();
+  });
+
+  it('localizes repository and validation error messages in English without Chinese characters', async () => {
+    mockBrowserI18nLocale('en');
+    const missingId = crypto.randomUUID();
+
+    await expect(folderRepository.rename(missingId, 'Valid')).rejects.toThrow(
+      `Folder not found or deleted: ${missingId}`,
+    );
+    await expect(folderRepository.softDelete(missingId)).rejects.toThrow(
+      `Folder not found: ${missingId}`,
+    );
+    await expect(folderRepository.create({ name: '   ' })).rejects.toThrow(
+      /Folder name cannot be empty/,
+    );
   });
 });

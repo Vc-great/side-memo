@@ -507,6 +507,24 @@ describe('Side Panel Notes Workspace', () => {
     });
   });
 
+  it('renders delete-folder modal safely in zh-CN when folder name contains " | "', async () => {
+    const user = userEvent.setup();
+    const pipeFolder = await folderRepository.create({ name: 'A | B' });
+    await noteRepository.create({
+      folderId: pipeFolder.id,
+      title: '目录内笔记',
+      content: '正文',
+    });
+
+    renderSidepanelApp();
+    await screen.findByTestId(`folder-row-${pipeFolder.id}`);
+
+    await user.click(screen.getByTestId(`folder-menu-${pipeFolder.id}`));
+    await clickVisibleMenuItem('删除目录');
+    const modalBody = await screen.findByTestId('delete-folder-modal-body');
+    expect(modalBody).toHaveTextContent('目录「A | B」内包含 1 篇笔记，请选择这些笔记的处理方式：');
+  });
+
   describe.each([
     ['en', 'en'],
     ['fr (unsupported -> English fallback)', 'fr'],
@@ -633,6 +651,39 @@ describe('Side Panel Notes Workspace', () => {
       await clickVisibleMenuItem('Delete folder');
       expect(await screen.findByTestId('delete-folder-modal-body')).toHaveTextContent(
         'Delete the empty folder "Archive"?',
+      );
+    });
+
+    it('renders delete-folder confirmation safely when folder name contains " | " (single and multiple notes)', async () => {
+      const user = userEvent.setup();
+      const pipeFolder = await folderRepository.create({ name: 'A | B' });
+      await noteRepository.create({
+        folderId: pipeFolder.id,
+        title: 'First Note',
+        content: 'body 1',
+      });
+
+      renderSidepanelApp();
+      await screen.findByTestId(`folder-row-${pipeFolder.id}`);
+
+      await user.click(screen.getByTestId(`folder-menu-${pipeFolder.id}`));
+      await clickVisibleMenuItem('Delete folder');
+      const modalBody = await screen.findByTestId('delete-folder-modal-body');
+      expect(modalBody).toHaveTextContent(
+        'Folder "A | B" contains 1 note. Choose what to do with it:',
+      );
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+      // Add a second note and verify the plural variant also renders safely
+      await user.click(screen.getByTestId(`folder-new-note-${pipeFolder.id}`));
+      await waitFor(async () => {
+        expect((await noteRepository.list({ folderId: pipeFolder.id })).length).toBe(2);
+      });
+      await user.click(screen.getByTestId(`folder-menu-${pipeFolder.id}`));
+      await clickVisibleMenuItem('Delete folder');
+      const pluralBody = await screen.findByTestId('delete-folder-modal-body');
+      expect(pluralBody).toHaveTextContent(
+        'Folder "A | B" contains 2 notes. Choose what to do with them:',
       );
     });
 

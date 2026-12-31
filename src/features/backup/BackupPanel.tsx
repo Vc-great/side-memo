@@ -1,7 +1,7 @@
 import { DownloadOutlined, UploadOutlined } from '@ant-design/icons';
 import { Alert, Button, Descriptions, Modal, Radio, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { formatDateTime, formatNumber, t } from '@/i18n';
+import { formatDateTime, formatNumber, getAppLocale, t } from '@/i18n';
 import { cloudBackupCoordinator } from '@/features/cloudBackup/cloudBackupCoordinator';
 import {
   backupRepository,
@@ -82,6 +82,18 @@ function formatExportedAt(isoString: string): string {
     second: '2-digit',
     hour12: false,
   });
+}
+
+const HAN_CHAR_RE = /[\u4e00-\u9fff]/;
+
+function formatRecoveryLastError(lastError: string | null): string {
+  if (!lastError) {
+    return '';
+  }
+  if (getAppLocale() === 'en' && HAN_CHAR_RE.test(lastError)) {
+    return t('backup.recovery.lastErrorOtherLocale');
+  }
+  return t('backup.recovery.lastError', [lastError]);
 }
 
 function formatRecoveryPhaseLabel(phase: ReplaceRecoveryPhase): string {
@@ -528,9 +540,7 @@ export function BackupPanel({
                   formatNumber(pendingRecovery.folderCount),
                   formatNumber(pendingRecovery.noteCount),
                 ])}
-                {pendingRecovery.lastError
-                  ? t('backup.recovery.lastError', [pendingRecovery.lastError])
-                  : ''}
+                {formatRecoveryLastError(pendingRecovery.lastError)}
               </div>
               <div className={styles.recoveryActions}>
                 <Button

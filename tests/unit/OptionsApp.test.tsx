@@ -161,8 +161,11 @@ describe.each([
     expect(screen.getByTestId('options-subtitle')).toHaveTextContent(
       'Cloud backup, local data management and storage diagnostics',
     );
-    expect(screen.getByTestId('options-privacy-policy-link')).toHaveTextContent(
-      'View the full privacy policy (PRIVACY.md)',
+    const privacyLink = screen.getByTestId('options-privacy-policy-link');
+    expect(privacyLink).toHaveTextContent('View the full privacy policy (PRIVACY.en.md)');
+    expect(privacyLink).toHaveAttribute(
+      'href',
+      'https://github.com/Vc-great/side-memo/blob/main/PRIVACY.en.md',
     );
     expect(screen.getByTestId('options-summary-card')).toHaveTextContent('Manifest V3');
     expect(screen.getByTestId('options-summary-card')).toHaveTextContent('sends no telemetry');

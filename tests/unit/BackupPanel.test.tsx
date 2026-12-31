@@ -745,4 +745,66 @@ describe.each([['en'], ['de']])('BackupPanel in English (ui language %s)', (uiLa
     expect(caught).toMatchObject({ code: 'INVALID_JSON' });
     expect((caught as Error).message).toMatch(/^The backup file is not valid JSON: /);
   });
+
+  it('localizes schema UUID validation errors in English with zero Chinese characters', async () => {
+    const user = userEvent.setup();
+    const invalidPayload = {
+      app: 'SideMemo',
+      schemaVersion: 1,
+      exportedAt: '2026-12-21T10:00:00.000Z',
+      folders: [
+        {
+          id: 'not-a-uuid',
+          name: 'Broken Folder',
+          sortOrder: 0,
+          createdAt: '2026-12-21T10:00:00.000Z',
+          updatedAt: '2026-12-21T10:00:00.000Z',
+          deletedAt: null,
+        },
+      ],
+      notes: [],
+    };
+
+    renderEnglishPanel();
+    await user.upload(
+      screen.getByTestId('backup-file-input') as HTMLInputElement,
+      createJsonFile(JSON.stringify(invalidPayload), 'invalid-uuid.json'),
+    );
+
+    const errorAlert = await screen.findByTestId('backup-error-alert');
+    expect(errorAlert).toHaveTextContent(
+      'Backup file validation failed; local data was not changed',
+    );
+    expect(errorAlert).toHaveTextContent('folders.0.id: Must be a valid UUID');
+    expect(errorAlert.textContent ?? '').not.toMatch(/[\u4e00-\u9fff]/);
+  });
+
+  it('hides persisted Chinese lastError residue in English recovery snapshot alert', async () => {
+    const note = await noteRepository.create({ title: 'Existing', content: 'keep' });
+    const now = '2026-12-21T10:00:00.000Z';
+
+    await fakeBrowser.storage.local.set({
+      [REPLACE_RECOVERY_KEY]: {
+        importId: 'legacy-zh-error',
+        schemaVersion: SCHEMA_VERSION,
+        phase: 'rollback-failed',
+        createdAt: now,
+        updatedAt: now,
+        previousEntries: {
+          [buildNoteStorageKey(note.id)]: note,
+        },
+        newlyAddedKeys: [],
+        expectedTargetKeys: [],
+        lastError: '自动回滚失败：磁盘空间不足',
+      },
+    });
+
+    renderEnglishPanel();
+    const recoveryAlert = await screen.findByTestId('backup-recovery-alert');
+    expect(recoveryAlert).toHaveTextContent('Replace import rollback did not fully succeed');
+    expect(recoveryAlert).toHaveTextContent(
+      'Previous error details were recorded in another language',
+    );
+    expect(recoveryAlert.textContent ?? '').not.toMatch(/[\u4e00-\u9fff]/);
+  });
 });

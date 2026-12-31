@@ -257,10 +257,12 @@ export function DeleteFolderModal({
             <Alert
               type="warning"
               showIcon
-              title={t('tree.modal.deleteFolder.withNotes', childNoteCount, [
-                folder.name,
-                formatNumber(childNoteCount),
-              ])}
+              title={t(
+                childNoteCount === 1
+                  ? 'tree.modal.deleteFolder.withNotesOne'
+                  : 'tree.modal.deleteFolder.withNotesOther',
+                [folder.name, formatNumber(childNoteCount)],
+              )}
             />
             <Radio.Group
               value={noteAction}

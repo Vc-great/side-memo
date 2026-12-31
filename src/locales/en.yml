@@ -85,6 +85,8 @@ sidepanel:
     failed: 'Copy failed. Check clipboard permissions or copy manually'
   errors:
     noteNotFound: 'Note not found: $1'
+    noteNotFoundOrDeleted: 'Note not found or deleted: $1'
+    noteRevisionStale: 'Note revision is older than expected (current revision=$1, expected >= $2)'
     importInProgress: 'Syncing an external backup import. Editing and writes are paused until it finishes.'
     reloadRequired: 'The workspace has not been reloaded after the external import. Click "Reload workspace" to restore a consistent state first.'
     importHeartbeatTimeout: 'The external backup import heartbeat timed out; the import may have been interrupted. Click "Reload workspace" to sync the latest local data before editing.'
@@ -188,13 +190,16 @@ tree:
     deleteFolder:
       title: 'Delete folder'
       ok: 'Delete folder'
-      withNotes:
-        1: 'Folder "$1" contains $2 note. Choose what to do with it:'
-        n: 'Folder "$1" contains $2 notes. Choose what to do with them:'
+      withNotesOne: 'Folder "$1" contains $2 note. Choose what to do with it:'
+      withNotesOther: 'Folder "$1" contains $2 notes. Choose what to do with them:'
       toRoot: 'Move notes in the folder to the root (default, recommended)'
       toTrash: 'Move the folder notes to the trash as well'
       empty: 'Delete the empty folder "$1"?'
       failed: 'Failed to delete folder. Please try again'
+  errors:
+    folderNotFound: 'Folder not found: $1'
+    folderNotFoundOrDeleted: 'Folder not found or deleted: $1'
+    targetFolderNotFoundOrDeleted: 'Target folder not found or deleted: $1'
   trash:
     title: 'Trash'
     back: 'Back to file tree'
@@ -464,7 +469,7 @@ options:
     optionalPermissions: 'Optional permissions (on demand)'
     privacyLabel: 'Local privacy statement'
     privacyBody: 'SideMemo is local-first: all folders and notes are saved in this browser by default (Chrome Storage). It loads no remote code and sends no telemetry. The extension contacts the official Dropbox API for backup and restore only after you choose to connect Dropbox.'
-    privacyLink: 'View the full privacy policy (PRIVACY.md)'
+    privacyLink: 'View the full privacy policy (PRIVACY.en.md)'
   diagnostics:
     refresh: 'Refresh'
     note: 'For verifying the local storage structure and redacted read-only status only. No access tokens or credentials are shown, and everyday note editing is not affected.'
@@ -560,6 +565,7 @@ backup:
     phaseRollbackFailed: 'Automatic rollback did not fully succeed'
     summary: 'Status: $1; snapshot time: $2; contains $3 folders and $4 notes.'
     lastError: ' Last error: $1'
+    lastErrorOtherLocale: ' Previous error details were recorded in another language; retry restoring or export the recovery snapshot.'
     restore: 'Restore data from before the replace import'
     exportSnapshot: 'Export recovery snapshot (JSON)'
     dismiss: 'Clear recovery record'
@@ -573,6 +579,12 @@ backup:
     dismissConfirmOk: 'Clear'
     dismissConfirmCancel: 'Cancel'
     dismissConfirmBody: 'After clearing, the snapshot can no longer restore the data from before the last replace import. Export the recovery snapshot (JSON) first to keep a copy. Clear it anyway?'
+  validation:
+    invalidUuid: 'Must be a valid UUID'
+    invalidIsoDateTime: 'Must be a valid ISO 8601 timestamp'
+    folderNameEmpty: 'Folder name cannot be empty'
+    folderNameTooLong: 'Folder name cannot exceed 100 characters'
+    noteTitleTooLong: 'Note title cannot exceed 200 characters'
   repo:
     validationFailed: 'Backup data validation failed: $1'
     invalidStructure: 'invalid structure'

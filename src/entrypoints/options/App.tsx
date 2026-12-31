@@ -9,7 +9,7 @@ import { Alert, Button, Card, Descriptions, Space, Tag, Typography } from 'antd'
 import { useCallback, useEffect, useState } from 'react';
 import { browser } from 'wxt/browser';
 import { BrandMark } from '@/components/BrandMark';
-import { formatNumber, t } from '@/i18n';
+import { formatNumber, getAppLocale, t } from '@/i18n';
 import { BackupPanel } from '@/features/backup/BackupPanel';
 import { CloudBackupCard } from '@/features/cloudBackup/CloudBackupCard';
 import {
@@ -27,7 +27,8 @@ import { SCHEMA_VERSION } from '@/schemas/notes';
 import type { StorageProbeRecord } from '@/types/storage';
 import styles from './App.module.css';
 
-const PRIVACY_POLICY_URL = 'https://github.com/Vc-great/side-memo/blob/main/PRIVACY.md';
+const PRIVACY_POLICY_ZH_URL = 'https://github.com/Vc-great/side-memo/blob/main/PRIVACY.md';
+const PRIVACY_POLICY_EN_URL = 'https://github.com/Vc-great/side-memo/blob/main/PRIVACY.en.md';
 
 interface NotesDiagnostics {
   activeFolders: number;
@@ -158,6 +159,8 @@ export default function App() {
   const [loadingDiagnostics, setLoadingDiagnostics] = useState(false);
 
   const metadata = readExtensionMetadata();
+  const privacyPolicyUrl =
+    getAppLocale() === 'zh_CN' ? PRIVACY_POLICY_ZH_URL : PRIVACY_POLICY_EN_URL;
 
   const refreshDiagnostics = useCallback(async () => {
     setLoadingDiagnostics(true);
@@ -297,7 +300,7 @@ export default function App() {
               <div>{t('options.summary.privacyBody')}</div>
               <div style={{ marginTop: 6 }}>
                 <Typography.Link
-                  href={PRIVACY_POLICY_URL}
+                  href={privacyPolicyUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   data-testid="options-privacy-policy-link"

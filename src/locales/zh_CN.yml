@@ -85,6 +85,8 @@ sidepanel:
     failed: '复制失败，请检查剪贴板权限或手动复制'
   errors:
     noteNotFound: '笔记不存在：$1'
+    noteNotFoundOrDeleted: '笔记不存在或已删除：$1'
+    noteRevisionStale: '笔记版本低于预期（当前 revision=$1，预期 >= $2）'
     importInProgress: '正在同步外部备份导入，导入完成前已暂停编辑与数据写入。'
     reloadRequired: '外部导入后尚未完成工作区重新加载，请先点击“重新加载工作区”恢复一致状态。'
     importHeartbeatTimeout: '检测到外部备份导入心跳已超时，导入可能已异常中断。请点击“重新加载工作区”同步最新本地数据后再继续编辑。'
@@ -188,13 +190,16 @@ tree:
     deleteFolder:
       title: '删除目录'
       ok: '删除目录'
-      withNotes:
-        1: '目录「$1」内包含 $2 篇笔记，请选择这些笔记的处理方式：'
-        n: '目录「$1」内包含 $2 篇笔记，请选择这些笔记的处理方式：'
+      withNotesOne: '目录「$1」内包含 $2 篇笔记，请选择这些笔记的处理方式：'
+      withNotesOther: '目录「$1」内包含 $2 篇笔记，请选择这些笔记的处理方式：'
       toRoot: '将目录内笔记移动到根目录（默认，推荐）'
       toTrash: '连同目录内笔记一并移入回收站'
       empty: '确定删除空目录「$1」吗？'
       failed: '删除目录失败，请重试'
+  errors:
+    folderNotFound: '文件夹不存在：$1'
+    folderNotFoundOrDeleted: '文件夹不存在或已删除：$1'
+    targetFolderNotFoundOrDeleted: '目标文件夹不存在或已删除：$1'
   trash:
     title: '回收站'
     back: '返回文件树'
@@ -560,6 +565,7 @@ backup:
     phaseRollbackFailed: '自动回滚未完全成功'
     summary: '状态：$1；快照时间：$2；包含 $3 个目录、$4 篇笔记。'
     lastError: ' 最近错误：$1'
+    lastErrorOtherLocale: ' 最近错误详情记录于其他语言环境，请重试恢复或先导出恢复快照。'
     restore: '恢复覆盖导入前的数据'
     exportSnapshot: '导出恢复快照（JSON）'
     dismiss: '清除恢复记录'
@@ -573,6 +579,12 @@ backup:
     dismissConfirmOk: '确认清除'
     dismissConfirmCancel: '取消'
     dismissConfirmBody: '清除后将无法通过该快照自动还原上次覆盖导入前的数据，建议先点击“导出恢复快照（JSON）”留存副本。确定清除吗？'
+  validation:
+    invalidUuid: '必须为有效的 UUID 格式'
+    invalidIsoDateTime: '必须为有效的 ISO 8601 时间格式'
+    folderNameEmpty: '文件夹名称不能为空'
+    folderNameTooLong: '文件夹名称不能超过 100 个字符'
+    noteTitleTooLong: '笔记标题不能超过 200 个字符'
   repo:
     validationFailed: '备份数据格式校验失败：$1'
     invalidStructure: '结构无效'

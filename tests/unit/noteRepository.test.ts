@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { createFolderRepository } from '@/repositories/folderRepository';
 import { createNoteRepository, NOTES_KEY_PREFIX } from '@/repositories/noteRepository';
+import { mockBrowserI18nLocale } from './i18nTestUtils';
 
 describe('noteRepository', () => {
   const folderRepository = createFolderRepository();
@@ -10,6 +11,7 @@ describe('noteRepository', () => {
   beforeEach(() => {
     fakeBrowser.reset();
     vi.restoreAllMocks();
+    mockBrowserI18nLocale('zh-CN');
   });
 
   it('creates root and folder notes, validates folder existence, and starts revision at 1', async () => {
@@ -187,5 +189,25 @@ describe('noteRepository', () => {
     expect(notes).toEqual([validNote]);
     await expect(noteRepository.getById('corrupt-1')).resolves.toBeNull();
     expect(warnSpy).toHaveBeenCalled();
+  });
+
+  it('localizes repository and revision error messages in English without Chinese characters', async () => {
+    mockBrowserI18nLocale('en');
+    const missingId = crypto.randomUUID();
+
+    await expect(noteRepository.create({ title: 'Test', folderId: missingId })).rejects.toThrow(
+      `Target folder not found or deleted: ${missingId}`,
+    );
+    await expect(noteRepository.updateContent(missingId, { content: 'x' })).rejects.toThrow(
+      `Note not found or deleted: ${missingId}`,
+    );
+    await expect(noteRepository.softDelete(missingId)).rejects.toThrow(
+      `Note not found: ${missingId}`,
+    );
+
+    const created = await noteRepository.create({ title: 'Doc', content: 'v1' });
+    await expect(
+      noteRepository.updateContent(created.id, { content: 'stale', expectedMinRevision: 9 }),
+    ).rejects.toThrow('Note revision is older than expected (current revision=1, expected >= 9)');
   });
 });
