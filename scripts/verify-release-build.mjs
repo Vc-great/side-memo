@@ -443,6 +443,40 @@ function verifyCanonicalBrandIcons(artifactLabel, verifiedIcons, canonicalIconDi
   }
 }
 
+const REQUIRED_LOCALES = ['en', 'zh_CN'];
+
+function verifyManifestLocales({ artifactLabel, manifest, entries }) {
+  if (manifest.default_locale !== 'en') {
+    throw new Error(
+      `[${artifactLabel}] manifest.default_locale must be "en", got ${JSON.stringify(manifest.default_locale)}.`,
+    );
+  }
+  const catalogs = {};
+  for (const locale of REQUIRED_LOCALES) {
+    const raw = entries.get(`_locales/${locale}/messages.json`);
+    if (!raw) {
+      throw new Error(`[${artifactLabel}] _locales/${locale}/messages.json not found in artifact.`);
+    }
+    try {
+      catalogs[locale] = JSON.parse(raw);
+    } catch {
+      throw new Error(`[${artifactLabel}] _locales/${locale}/messages.json is not valid JSON.`);
+    }
+  }
+  const msgRefs = new Set(
+    [...JSON.stringify(manifest).matchAll(/__MSG_([A-Za-z0-9_@]+)__/g)].map((m) => m[1]),
+  );
+  for (const locale of REQUIRED_LOCALES) {
+    for (const ref of msgRefs) {
+      if (typeof catalogs[locale]?.[ref]?.message !== 'string') {
+        throw new Error(
+          `[${artifactLabel}] manifest references __MSG_${ref}__ but _locales/${locale}/messages.json does not define it.`,
+        );
+      }
+    }
+  }
+}
+
 export function verifyArtifactEntries({
   artifactLabel,
   entries,
@@ -490,6 +524,9 @@ export function verifyArtifactEntries({
       `[${artifactLabel}] host_permissions and optional_host_permissions must remain undefined.`,
     );
   }
+
+  // 1b. Localization gate (Phase 2C): default_locale + required _locales catalogs
+  verifyManifestLocales({ artifactLabel, manifest, entries });
 
   // 2. Icon & brand asset integrity gate
   const verifiedIcons = verifyManifestIcons({

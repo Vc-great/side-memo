@@ -20,6 +20,7 @@ import {
   verifySha256Sums,
 } from '../../scripts/release-automation.mjs';
 import { verifyBuildArtifacts } from '../../scripts/verify-release-build.mjs';
+import { LOCALE_FILES, writeLocaleFiles } from './localeFixtures';
 
 function createMinimalZipBuffer(files: Record<string, string>): Buffer {
   const localParts: Buffer[] = [];
@@ -188,6 +189,7 @@ describe('Release automation validation, isolation & GitHub Release draft lifecy
       const manifestObj = {
         manifest_version: 3,
         name: 'SideMemo',
+        default_locale: 'en',
         version: '0.1.0',
         permissions: ['sidePanel', 'storage'],
         optional_permissions: ['identity'],
@@ -199,7 +201,7 @@ describe('Release automation validation, isolation & GitHub Release draft lifecy
           128: 'icon/128.png',
         },
         action: {
-          default_title: '打开 SideMemo',
+          default_title: '__MSG_manifest_actionTitle__',
           default_icon: {
             16: 'icon/16.png',
             24: 'icon/24.png',
@@ -211,6 +213,7 @@ describe('Release automation validation, isolation & GitHub Release draft lifecy
       const manifestStr = JSON.stringify(manifestObj);
       const bundleStr = `const APP_KEY = "${DEFAULT_DROPBOX_APP_KEY}";`;
 
+      writeLocaleFiles(unpackedDir);
       fs.writeFileSync(path.join(unpackedDir, 'manifest.json'), manifestStr);
       fs.writeFileSync(path.join(unpackedDir, 'chunks/options.js'), bundleStr);
 
@@ -221,6 +224,7 @@ describe('Release automation validation, isolation & GitHub Release draft lifecy
           'manifest.json': manifestStr,
           'chunks/options.js': bundleStr,
           ...iconFiles,
+          ...LOCALE_FILES,
         }),
       );
 
@@ -257,6 +261,7 @@ describe('Release automation validation, isolation & GitHub Release draft lifecy
           'manifest.json': JSON.stringify({ ...manifestObj, version: '0.0.9' }),
           'chunks/options.js': bundleStr,
           ...iconFiles,
+          ...LOCALE_FILES,
         }),
       );
       expect(() =>

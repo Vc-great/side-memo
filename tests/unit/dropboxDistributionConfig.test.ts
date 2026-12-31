@@ -19,6 +19,7 @@ import {
   verifyArtifactEntries,
   verifyBuildArtifacts,
 } from '../../scripts/verify-release-build.mjs';
+import { LOCALE_FILES, writeLocaleFiles } from './localeFixtures';
 
 function deriveExtensionIdFromSpkiBase64(base64PublicKey: string): string {
   const der = Buffer.from(base64PublicKey, 'base64');
@@ -195,6 +196,7 @@ function createMinimalZipBuffer(files: Record<string, string | Buffer>, compress
 
 describe('Release artifact & ZIP direct verification (R15)', () => {
   const validManifestBase = {
+    default_locale: 'en',
     manifest_version: 3,
     name: 'SideMemo',
     permissions: ['sidePanel', 'storage'],
@@ -232,6 +234,7 @@ describe('Release artifact & ZIP direct verification (R15)', () => {
     for (const [relPath, buf] of Object.entries(readCanonicalIconFiles())) {
       fs.writeFileSync(path.join(targetDir, relPath), buf);
     }
+    writeLocaleFiles(targetDir);
   }
 
   it('fails when compiled JS bundle does not contain the expected public Dropbox App Key', () => {
@@ -241,6 +244,7 @@ describe('Release artifact & ZIP direct verification (R15)', () => {
         JSON.stringify({ ...validManifestBase, key: DEFAULT_EXTENSION_PUBLIC_KEY }),
       ],
       ['chunks/options.js', 'console.log("built without app key");'],
+      ...Object.entries(LOCALE_FILES),
     ]);
     const binaryEntries = new Map<string, Buffer>(Object.entries(readCanonicalIconFiles()));
 
@@ -282,6 +286,7 @@ describe('Release artifact & ZIP direct verification (R15)', () => {
           'manifest.json': manifestStr,
           'chunks/options.js': bundleStr,
           ...canonicalIcons,
+          ...LOCALE_FILES,
         }),
       );
 
@@ -308,6 +313,7 @@ describe('Release artifact & ZIP direct verification (R15)', () => {
           'manifest.json': manifestStr,
           'chunks/options.js': 'const APP_KEY = "";',
           ...canonicalIcons,
+          ...LOCALE_FILES,
         }),
       );
       expect(() =>
