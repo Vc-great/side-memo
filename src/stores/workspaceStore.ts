@@ -11,6 +11,7 @@ import {
   type FolderDeleteNoteAction,
   type FolderRepository,
 } from '@/repositories/folderRepository';
+import { t } from '@/i18n';
 import { noteRepository, type NoteRepository } from '@/repositories/noteRepository';
 import {
   workspacePrefsRepository,
@@ -149,7 +150,6 @@ export interface WorkspaceState {
   reset: () => void;
 }
 
-const ROOT_FOLDER_LABEL = '根目录';
 const SNIPPET_BEFORE_CHARS = 24;
 const SNIPPET_AFTER_CHARS = 60;
 const SNIPPET_FALLBACK_MAX_CHARS = 84;
@@ -187,7 +187,7 @@ function collapseWhitespace(text: string): string {
 function buildSearchSnippet(content: string, lowerQuery: string): string {
   const normalized = collapseWhitespace(content);
   if (normalized.length === 0) {
-    return '（正文为空）';
+    return t('tree.emptyContent');
   }
 
   const matchIndex = normalized.toLowerCase().indexOf(lowerQuery);
@@ -237,8 +237,8 @@ export function searchNotes(
 
     const folderName =
       note.folderId !== null
-        ? (folderNameById.get(note.folderId) ?? ROOT_FOLDER_LABEL)
-        : ROOT_FOLDER_LABEL;
+        ? (folderNameById.get(note.folderId) ?? t('tree.rootFolder'))
+        : t('tree.rootFolder');
 
     results.push({
       note: {
@@ -407,14 +407,11 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
       if (state.externalImportInProgress) {
         throw new WorkspaceWriteLockedError(
           'import-in-progress',
-          '正在同步外部备份导入，导入完成前已暂停编辑与数据写入。',
+          t('sidepanel.errors.importInProgress'),
         );
       }
       if (state.importSyncError !== null) {
-        throw new WorkspaceWriteLockedError(
-          'reload-failed',
-          '外部导入后尚未完成工作区重新加载，请先点击“重新加载工作区”恢复一致状态。',
-        );
+        throw new WorkspaceWriteLockedError('reload-failed', t('sidepanel.errors.reloadRequired'));
       }
     }
 
@@ -459,8 +456,7 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
             set({
               externalImportInProgress: false,
               activeImportId: null,
-              importSyncError:
-                '检测到外部备份导入心跳已超时，导入可能已异常中断。请点击“重新加载工作区”同步最新本地数据后再继续编辑。',
+              importSyncError: t('sidepanel.errors.importHeartbeatTimeout'),
             });
             return;
           }
@@ -474,8 +470,7 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
             set({
               externalImportInProgress: false,
               activeImportId: null,
-              importSyncError:
-                '外部备份导入已结束但未收到完成确认，请点击“重新加载工作区”同步最新本地数据后再继续编辑。',
+              importSyncError: t('sidepanel.errors.importNoCompletion'),
             });
           }
         })();
@@ -531,7 +526,7 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
           set({
             initialized: true,
             loading: false,
-            error: getErrorMessage(error, '加载笔记工作区失败'),
+            error: getErrorMessage(error, t('sidepanel.errors.loadWorkspaceFailed')),
           });
         }
       },
@@ -588,7 +583,7 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
           throw new UnsavedDraftError(
             'delete-folder',
             failedNoteIds,
-            '该目录内存在保存失败的笔记草稿，已阻止删除目录以防止丢失修改。',
+            t('sidepanel.errors.folderDraftFailed'),
           );
         }
 
@@ -659,7 +654,7 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
           throw new UnsavedDraftError(
             'create-note',
             currentActiveId !== null ? [currentActiveId] : [],
-            '当前笔记存在未保存修改且自动保存失败，请先重试保存后再新建笔记。',
+            t('sidepanel.errors.createBlocked'),
           );
         }
 
@@ -712,7 +707,7 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
           throw new UnsavedDraftError(
             'select-note',
             currentActiveId !== null ? [currentActiveId] : [],
-            '当前笔记存在未保存修改且自动保存失败，已阻止切换笔记以保护草稿。',
+            t('sidepanel.errors.switchBlocked'),
           );
         }
 
@@ -773,11 +768,7 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
         assertWorkspaceWritable();
         const flushed = await getCoordinator().flushNote(id);
         if (!flushed) {
-          throw new UnsavedDraftError(
-            'rename-note',
-            [id],
-            '当前笔记存在未保存修改且自动保存失败，请先重试保存后再重命名。',
-          );
+          throw new UnsavedDraftError('rename-note', [id], t('sidepanel.errors.renameBlocked'));
         }
         const updated = await noteRepo.updateContent(id, { title });
 
@@ -836,11 +827,7 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
         assertWorkspaceWritable();
         const flushed = await getCoordinator().flushNote(id);
         if (!flushed) {
-          throw new UnsavedDraftError(
-            'move-note',
-            [id],
-            '当前笔记存在未保存修改且自动保存失败，请先重试保存后再移动。',
-          );
+          throw new UnsavedDraftError('move-note', [id], t('sidepanel.errors.moveBlocked'));
         }
         const updated = await noteRepo.moveToFolder(id, folderId);
 
@@ -872,15 +859,11 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
         assertWorkspaceWritable();
         const flushed = await getCoordinator().flushNote(id);
         if (!flushed) {
-          throw new UnsavedDraftError(
-            'toggle-pin-note',
-            [id],
-            '当前笔记存在未保存修改且自动保存失败，请先重试保存后再修改置顶状态。',
-          );
+          throw new UnsavedDraftError('toggle-pin-note', [id], t('sidepanel.errors.pinBlocked'));
         }
         const target = get().notes.find((note) => note.id === id);
         if (!target) {
-          throw new Error(`笔记不存在：${id}`);
+          throw new Error(t('sidepanel.errors.noteNotFound', [id]));
         }
 
         const updated = await noteRepo.setPinned(id, !target.pinned);
@@ -896,11 +879,7 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
         assertWorkspaceWritable();
         const flushed = await getCoordinator().flushNote(id);
         if (!flushed && !options?.forceDiscardUnsaved) {
-          throw new UnsavedDraftError(
-            'delete-note',
-            [id],
-            '当前笔记存在未保存修改且自动保存失败，已阻止删除以防止丢失草稿。',
-          );
+          throw new UnsavedDraftError('delete-note', [id], t('sidepanel.errors.deleteBlocked'));
         }
 
         await noteRepo.softDelete(id);
@@ -984,7 +963,7 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
           return {
             ok: false,
             reason: 'FLUSH_FAILED',
-            error: '当前已有另一项备份导入正在进行中，请等待其完成后再试。',
+            error: t('sidepanel.errors.importBusy'),
           };
         }
 
@@ -1015,8 +994,8 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
               ok: false,
               reason: 'FLUSH_FAILED',
               error: firstError
-                ? `侧边栏存在未能保存的草稿（${firstError}），已暂停导入。请先在侧边栏重试保存后再试。`
-                : '侧边栏存在未保存的草稿且自动保存失败，已暂停导入。请先在侧边栏重试保存后再试。',
+                ? t('sidepanel.errors.importDraftFailedDetail', [firstError])
+                : t('sidepanel.errors.importDraftFailed'),
             };
           }
           if (!activeCoordinator.hasUnsavedChanges()) {
@@ -1032,7 +1011,7 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
           return {
             ok: false,
             reason: 'FLUSH_FAILED',
-            error: '侧边栏仍有正在编辑的未保存草稿，请稍后重试导入。',
+            error: t('sidepanel.errors.importDraftEditing'),
           };
         }
 
@@ -1105,7 +1084,10 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
               lastActiveNoteId: resolvedActiveNoteId,
             });
           } catch (prefsError: unknown) {
-            console.warn('[SideMemo] 刷新工作区偏好失败（已忽略，不影响数据重载）：', prefsError);
+            console.warn(
+              '[SideMemo] Failed to refresh workspace preferences (ignored, data reload unaffected):',
+              prefsError,
+            );
           }
 
           return true;
@@ -1115,7 +1097,7 @@ export function createWorkspaceStore(deps?: Partial<WorkspaceStoreDependencies>)
           set({
             externalImportInProgress: false,
             activeImportId: null,
-            importSyncError: getErrorMessage(error, '外部导入已完成，但重新加载工作区数据失败'),
+            importSyncError: getErrorMessage(error, t('sidepanel.errors.importReloadFailed')),
           });
           return false;
         }

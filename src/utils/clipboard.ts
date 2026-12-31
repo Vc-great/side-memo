@@ -1,3 +1,5 @@
+import { t } from '@/i18n';
+
 export interface ClipboardCopyResult {
   ok: boolean;
   error?: string;
@@ -11,7 +13,7 @@ export async function copyMarkdownToClipboard(markdown: string): Promise<Clipboa
   if (typeof navigator === 'undefined' || typeof navigator.clipboard?.writeText !== 'function') {
     return {
       ok: false,
-      error: '当前环境不支持直接写入剪贴板',
+      error: t('sidepanel.clipboard.unsupported'),
     };
   }
 
@@ -23,8 +25,8 @@ export async function copyMarkdownToClipboard(markdown: string): Promise<Clipboa
     return {
       ok: false,
       error: detail
-        ? `复制失败（${detail}），请检查剪贴板权限或手动复制`
-        : '复制失败，请检查剪贴板权限或手动复制',
+        ? t('sidepanel.clipboard.failedWithDetail', [detail])
+        : t('sidepanel.clipboard.failed'),
     };
   }
 }

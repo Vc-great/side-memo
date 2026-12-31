@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import type { BackupPayload } from '@/schemas/notes';
 
 const MAX_FILENAME_LENGTH = 80;
@@ -63,10 +64,10 @@ export function buildBackupFilename(date: Date = new Date()): string {
 }
 
 /**
- * 生成单篇笔记的 Markdown 导出文件名，默认回退为「无标题笔记.md」。
+ * 生成单篇笔记的 Markdown 导出文件名，默认回退为本地化的「无标题笔记」文件名（en: Untitled note.md）。
  */
 export function buildNoteMarkdownFilename(title: string): string {
-  const safeBase = sanitizeFilename(title, '无标题笔记');
+  const safeBase = sanitizeFilename(title, t('tree.untitledNote'));
   if (safeBase.toLowerCase().endsWith('.md') && safeBase.length > 3) {
     return safeBase;
   }
