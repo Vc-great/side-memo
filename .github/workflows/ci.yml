@@ -44,6 +44,9 @@ jobs:
       - name: TypeScript typecheck
         run: pnpm typecheck
 
+      - name: Verify i18n catalogs & UI localization
+        run: pnpm verify:i18n
+
       - name: Unit tests
         run: pnpm test
 
