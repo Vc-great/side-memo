@@ -1,4 +1,13 @@
 import '@testing-library/jest-dom/vitest';
+import { beforeEach } from 'vitest';
+import { mockBrowserI18nLocale } from './i18nTestUtils';
+
+beforeEach(() => {
+  // Default unit tests to zh-CN using the real compiled YAML catalogs so existing
+  // Chinese regression assertions stay intact; tests can call `mockBrowserI18nLocale('en')`
+  // or `mockBrowserI18nLocale('fr')` to verify English and fallback behavior.
+  mockBrowserI18nLocale('zh-CN');
+});
 
 if (typeof window !== 'undefined' && !window.matchMedia) {
   Object.defineProperty(window, 'matchMedia', {
