@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import { createFolderRepository } from '@/repositories/folderRepository';
 import { createNoteRepository } from '@/repositories/noteRepository';
 import {
@@ -160,7 +161,7 @@ function normalizeAndValidatePayload(candidate: unknown): BackupPreview {
     });
     throw new BackupValidationError(
       'INVALID_SCHEMA',
-      `备份数据格式校验失败：${issues[0] ?? '结构无效'}`,
+      t('backup.repo.validationFailed', [issues[0] ?? t('backup.repo.invalidStructure')]),
       issues,
     );
   }
@@ -170,7 +171,7 @@ function normalizeAndValidatePayload(candidate: unknown): BackupPreview {
     if (folderMap.has(folder.id)) {
       throw new BackupValidationError(
         'DUPLICATE_FOLDER_ID',
-        `备份文件中存在重复的文件夹 ID：${folder.id}`,
+        t('backup.repo.duplicateFolder', [folder.id]),
       );
     }
     folderMap.set(folder.id, folder);
@@ -184,7 +185,7 @@ function normalizeAndValidatePayload(candidate: unknown): BackupPreview {
     if (seenNoteIds.has(note.id)) {
       throw new BackupValidationError(
         'DUPLICATE_NOTE_ID',
-        `备份文件中存在重复的笔记 ID：${note.id}`,
+        t('backup.repo.duplicateNote', [note.id]),
       );
     }
     seenNoteIds.add(note.id);
@@ -482,7 +483,7 @@ async function executeRollbackFromRecord(
 
     const verifiedAfterRollback = await readManagedEntriesSnapshot(client);
     if (!areManagedSnapshotsEqual(verifiedAfterRollback, record.previousEntries)) {
-      throw new Error('回滚后的数据校验与恢复快照不一致');
+      throw new Error(t('backup.repo.rollbackMismatch'));
     }
 
     await client.remove(REPLACE_RECOVERY_KEY);
@@ -504,7 +505,7 @@ async function executeRollbackFromRecord(
       removedExtraKeys: extraKeysToRemove.length,
     };
   } catch (rollbackError: unknown) {
-    const detail = getErrorReason(rollbackError, '自动回滚失败');
+    const detail = getErrorReason(rollbackError, t('backup.repo.rollbackFailedDefault'));
     console.error('[SideMemo] 覆盖导入恢复快照回滚未能完成：', rollbackError);
     await markRecoveryRollbackFailed(client, record, detail);
     return {
@@ -545,8 +546,8 @@ export function createBackupRepository(
       try {
         decoded = JSON.parse(rawJson);
       } catch (error) {
-        const reason = error instanceof Error ? error.message : 'JSON 解析失败';
-        throw new BackupValidationError('INVALID_JSON', `备份文件不是有效的 JSON：${reason}`);
+        const reason = error instanceof Error ? error.message : t('backup.repo.jsonParseFailed');
+        throw new BackupValidationError('INVALID_JSON', t('backup.repo.invalidJson', [reason]));
       }
 
       return normalizeAndValidatePayload(decoded);
@@ -560,14 +561,16 @@ export function createBackupRepository(
     async recoverInterruptedReplaceImport(): Promise<ReplaceRecoveryResult> {
       const record = await readReplaceRecoveryRecord(client);
       if (!record) {
-        throw new Error('当前没有待恢复的覆盖导入快照。');
+        throw new Error(t('backup.repo.noRecovery'));
       }
 
       const outcome = await executeRollbackFromRecord(client, record);
       if (!outcome.ok) {
         throw new BackupImportError(
           'ROLLBACK_FAILED',
-          `从恢复快照还原数据失败，原恢复快照已保留在本地，请尝试导出恢复快照或释放空间后重试：${outcome.errorDetail ?? '未知存储错误'}`,
+          t('backup.repo.restoreFailed', [
+            outcome.errorDetail ?? t('backup.repo.unknownStorageError'),
+          ]),
           false,
           true,
         );
@@ -605,7 +608,7 @@ export function createBackupRepository(
         if (existingRecovery !== null) {
           throw new BackupImportError(
             'PENDING_RECOVERY',
-            '检测到上次覆盖导入异常中断留下的恢复快照，请先恢复或处理该快照后再执行新的覆盖导入。',
+            t('backup.repo.pendingRecoveryBlocks'),
             false,
             true,
           );
@@ -648,10 +651,10 @@ export function createBackupRepository(
         try {
           await client.set(REPLACE_RECOVERY_KEY, recoveryRecord);
         } catch (snapshotError: unknown) {
-          const reason = getErrorReason(snapshotError, '写入恢复快照失败');
+          const reason = getErrorReason(snapshotError, t('backup.repo.snapshotWriteFailedDefault'));
           throw new BackupImportError(
             'SNAPSHOT_FAILED',
-            `创建覆盖导入恢复快照失败（可能是本地存储空间不足），已禁止本次覆盖导入并保留原有数据。建议先导出当前 JSON 备份或清理旧笔记后重试：${reason}`,
+            t('backup.repo.snapshotCreateFailed', [reason]),
             true,
             false,
           );
@@ -661,19 +664,19 @@ export function createBackupRepository(
         try {
           await client.setMany(nextEntries);
         } catch (writeError: unknown) {
-          const reason = getErrorReason(writeError, '本地存储写入失败');
+          const reason = getErrorReason(writeError, t('backup.repo.storageWriteFailedDefault'));
           const rollback = await executeRollbackFromRecord(client, recoveryRecord);
           if (!rollback.ok) {
             throw new BackupImportError(
               'ROLLBACK_FAILED',
-              `覆盖导入写入失败且自动回滚未完全成功，原数据恢复快照仍保留在本地，请立即重试恢复或导出快照备份：${reason}`,
+              t('backup.repo.writeFailedRollbackFailed', [reason]),
               false,
               true,
             );
           }
           throw new BackupImportError(
             'WRITE_FAILED',
-            `覆盖导入写入失败（可能是存储空间不足），已保留原有数据并清理恢复快照：${reason}`,
+            t('backup.repo.writeFailed', [reason]),
             true,
             false,
           );
@@ -690,19 +693,19 @@ export function createBackupRepository(
             await client.set(REPLACE_RECOVERY_KEY, cleaningRecord);
             await client.remove(obsoleteKeys);
           } catch (cleanupError: unknown) {
-            const reason = getErrorReason(cleanupError, '清理旧记录失败');
+            const reason = getErrorReason(cleanupError, t('backup.repo.cleanupFailedDefault'));
             const rollback = await executeRollbackFromRecord(client, cleaningRecord);
             if (!rollback.ok) {
               throw new BackupImportError(
                 'ROLLBACK_FAILED',
-                `覆盖导入清理旧数据失败且自动回滚未完全成功，原数据恢复快照仍保留在本地，请立即重试恢复或导出快照备份：${reason}`,
+                t('backup.repo.cleanupFailedRollbackFailed', [reason]),
                 false,
                 true,
               );
             }
             throw new BackupImportError(
               'CLEANUP_FAILED',
-              `覆盖导入清理旧数据失败，已自动回滚并恢复原有数据：${reason}`,
+              t('backup.repo.cleanupFailed', [reason]),
               true,
               false,
             );
@@ -723,14 +726,14 @@ export function createBackupRepository(
           if (!rollback.ok) {
             throw new BackupImportError(
               'ROLLBACK_FAILED',
-              '覆盖导入后数据一致性校验未通过且自动回滚未完全成功，原数据恢复快照仍保留在本地，请立即重试恢复或导出快照备份。',
+              t('backup.repo.verifyFailedRollbackFailed'),
               false,
               true,
             );
           }
           throw new BackupImportError(
             'VERIFICATION_FAILED',
-            '覆盖导入后数据一致性校验未通过，已根据恢复快照还原原有数据。',
+            t('backup.repo.verifyFailed'),
             true,
             false,
           );
