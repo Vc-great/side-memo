@@ -977,4 +977,32 @@ describe('backupRepository and workspacePrefsRepository', () => {
     );
     expect((caught as BackupValidationError).message).not.toMatch(/[\u4e00-\u9fff]/);
   });
+
+  it('localizes Zod built-in type errors in both zh-CN and en', () => {
+    const raw = JSON.stringify({
+      app: 'SideMemo',
+      schemaVersion: 1,
+      exportedAt: '2026-12-21T10:00:00.000Z',
+      folders: 'not-an-array',
+      notes: [],
+    });
+
+    mockBrowserI18nLocale('zh-CN');
+    expect(() => backupRepository.parseAndValidateBackup(raw)).toThrow(/folders: 字段类型无效/);
+    try {
+      backupRepository.parseAndValidateBackup(raw);
+    } catch (error) {
+      expect((error as Error).message).not.toMatch(/Invalid input|expected array/i);
+    }
+
+    mockBrowserI18nLocale('en');
+    expect(() => backupRepository.parseAndValidateBackup(raw)).toThrow(
+      /folders: Invalid field type/,
+    );
+    try {
+      backupRepository.parseAndValidateBackup(raw);
+    } catch (error) {
+      expect((error as Error).message).not.toMatch(/[\u4e00-\u9fff]/);
+    }
+  });
 });

@@ -24,12 +24,10 @@ sidepanel:
   createNote: '新建笔记'
   footer:
     localFirst: '本地优先 · 自动保存'
-    noteCount:
-      1: '共 $1 篇笔记'
-      n: '共 $1 篇笔记'
-    charCount:
-      1: '$1 字'
-      n: '$1 字'
+    noteCountOne: '共 $1 篇笔记'
+    noteCountOther: '共 $1 篇笔记'
+    charCountOne: '$1 字'
+    charCountOther: '$1 字'
   save:
     saving: '正在保存...'
     dirty: '未保存修改'
@@ -112,9 +110,8 @@ tree:
   search:
     placeholder: '搜索笔记...'
     ariaLabel: '搜索笔记标题或正文'
-    found:
-      1: '找到 $1 篇匹配笔记'
-      n: '找到 $1 篇匹配笔记'
+    foundOne: '找到 $1 篇匹配笔记'
+    foundOther: '找到 $1 篇匹配笔记'
     empty: '未找到包含「$1」的笔记'
   toolbar:
     newNote: '新建笔记'
@@ -212,9 +209,8 @@ tree:
     hardDeleteTitle: '彻底删除这条笔记？'
     hardDeleteDesc: '彻底删除后将无法恢复。'
     emptyOk: '确认清空'
-    emptyConfirm:
-      1: '确定永久清空回收站中的 $1 篇笔记吗？此操作无法撤销。'
-      n: '确定永久清空回收站中的 $1 篇笔记吗？此操作无法撤销。'
+    emptyConfirmOne: '确定永久清空回收站中的 $1 篇笔记吗？此操作无法撤销。'
+    emptyConfirmOther: '确定永久清空回收站中的 $1 篇笔记吗？此操作无法撤销。'
 
 # ==== T03 #15 region: namespaces `options`, `backup`, `cloudBackup` (only T03 edits this region) ====
 cloudBackup:
@@ -564,8 +560,7 @@ backup:
     phaseCleaning: '清理旧数据阶段中断'
     phaseRollbackFailed: '自动回滚未完全成功'
     summary: '状态：$1；快照时间：$2；包含 $3 个目录、$4 篇笔记。'
-    lastError: ' 最近错误：$1'
-    lastErrorOtherLocale: ' 最近错误详情记录于其他语言环境，请重试恢复或先导出恢复快照。'
+    lastErrorSummary: ' 上次恢复操作遇到存储异常，请重试恢复或先导出恢复快照。'
     restore: '恢复覆盖导入前的数据'
     exportSnapshot: '导出恢复快照（JSON）'
     dismiss: '清除恢复记录'
@@ -585,6 +580,13 @@ backup:
     folderNameEmpty: '文件夹名称不能为空'
     folderNameTooLong: '文件夹名称不能超过 100 个字符'
     noteTitleTooLong: '笔记标题不能超过 200 个字符'
+    invalidType: '字段类型无效'
+    tooSmall: '数值或长度低于允许下限'
+    tooBig: '数值或长度超出允许上限'
+    invalidFormat: '字段格式无效'
+    invalidValue: '字段取值无效或不受支持'
+    unrecognizedKeys: '包含未识别的多余字段'
+    invalidField: '字段校验未通过'
   repo:
     validationFailed: '备份数据格式校验失败：$1'
     invalidStructure: '结构无效'

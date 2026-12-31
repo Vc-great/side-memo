@@ -485,7 +485,8 @@ describe('BackupPanel', () => {
 
     const recoveryAlert = await screen.findByTestId('backup-recovery-alert');
     expect(recoveryAlert).toHaveTextContent('覆盖导入自动回滚未完全成功');
-    expect(recoveryAlert).toHaveTextContent('Simulated disk busy during rollback');
+    expect(recoveryAlert).toHaveTextContent('上次恢复操作遇到存储异常');
+    expect(recoveryAlert).not.toHaveTextContent('Simulated disk busy during rollback');
 
     // First verify user can export recovery snapshot as JSON.
     await user.click(screen.getByTestId('backup-export-recovery-btn'));
@@ -636,6 +637,27 @@ describe('BackupPanel', () => {
     const storedTitles = (await noteRepository.list()).map((n) => n.title);
     expect(storedTitles).toContain('选项页 A 导入笔记');
     expect(storedTitles).not.toContain('选项页 B 导入笔记');
+  });
+
+  it('localizes Zod built-in type validation errors in zh-CN without raw English Zod wording', async () => {
+    const user = userEvent.setup();
+    const invalidTypePayload = {
+      app: 'SideMemo',
+      schemaVersion: 1,
+      exportedAt: '2026-12-21T10:00:00.000Z',
+      folders: 'not-an-array',
+      notes: [],
+    };
+
+    renderBackupPanel();
+    await user.upload(
+      screen.getByTestId('backup-file-input') as HTMLInputElement,
+      createJsonFile(JSON.stringify(invalidTypePayload), 'bad-type.json'),
+    );
+
+    const errorAlert = await screen.findByTestId('backup-error-alert');
+    expect(errorAlert).toHaveTextContent('folders: 字段类型无效');
+    expect(errorAlert.textContent ?? '').not.toMatch(/Invalid input|expected array/i);
   });
 });
 
@@ -803,8 +825,29 @@ describe.each([['en'], ['de']])('BackupPanel in English (ui language %s)', (uiLa
     const recoveryAlert = await screen.findByTestId('backup-recovery-alert');
     expect(recoveryAlert).toHaveTextContent('Replace import rollback did not fully succeed');
     expect(recoveryAlert).toHaveTextContent(
-      'Previous error details were recorded in another language',
+      'The previous rollback encountered a storage error; retry restoring or export the recovery snapshot.',
     );
     expect(recoveryAlert.textContent ?? '').not.toMatch(/[\u4e00-\u9fff]/);
+  });
+
+  it('localizes Zod built-in type validation errors in English with zero Chinese characters', async () => {
+    const user = userEvent.setup();
+    const invalidTypePayload = {
+      app: 'SideMemo',
+      schemaVersion: 1,
+      exportedAt: '2026-12-21T10:00:00.000Z',
+      folders: 'not-an-array',
+      notes: [],
+    };
+
+    renderEnglishPanel();
+    await user.upload(
+      screen.getByTestId('backup-file-input') as HTMLInputElement,
+      createJsonFile(JSON.stringify(invalidTypePayload), 'bad-type-en.json'),
+    );
+
+    const errorAlert = await screen.findByTestId('backup-error-alert');
+    expect(errorAlert).toHaveTextContent('folders: Invalid field type');
+    expect(errorAlert.textContent ?? '').not.toMatch(/[\u4e00-\u9fff]/);
   });
 });

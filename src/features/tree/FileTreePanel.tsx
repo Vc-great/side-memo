@@ -428,7 +428,9 @@ export function FileTreePanel({
         ) : isSearching ? (
           <div data-testid="search-results-container">
             <div className={styles.searchHeader}>
-              {t('tree.search.found', searchResults.length, [formatNumber(searchResults.length)])}
+              {t(searchResults.length === 1 ? 'tree.search.foundOne' : 'tree.search.foundOther', [
+                formatNumber(searchResults.length),
+              ])}
             </div>
             {searchResults.length === 0 ? (
               <div className={styles.emptyWorkspace} data-testid="search-empty-state">

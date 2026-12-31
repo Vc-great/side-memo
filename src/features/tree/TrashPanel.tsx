@@ -145,7 +145,12 @@ export function TrashPanel({
           onOk={() => void handleEmptyTrash()}
         >
           <p style={{ margin: 0 }}>
-            {t('tree.trash.emptyConfirm', trashedNotes.length, [formatNumber(trashedNotes.length)])}
+            {t(
+              trashedNotes.length === 1
+                ? 'tree.trash.emptyConfirmOne'
+                : 'tree.trash.emptyConfirmOther',
+              [formatNumber(trashedNotes.length)],
+            )}
           </p>
         </Modal>
       )}

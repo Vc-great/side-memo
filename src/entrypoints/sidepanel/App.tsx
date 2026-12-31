@@ -851,11 +851,21 @@ export default function App() {
 
         <div className={styles.footerStats}>
           <span data-testid="note-count-stat">
-            {t('sidepanel.footer.noteCount', notes.length, [formatNumber(notes.length)])}
+            {t(
+              notes.length === 1
+                ? 'sidepanel.footer.noteCountOne'
+                : 'sidepanel.footer.noteCountOther',
+              [formatNumber(notes.length)],
+            )}
           </span>
           {activeNote && (
             <span data-testid="char-count-stat">
-              {t('sidepanel.footer.charCount', currentCharCount, [formatNumber(currentCharCount)])}
+              {t(
+                currentCharCount === 1
+                  ? 'sidepanel.footer.charCountOne'
+                  : 'sidepanel.footer.charCountOther',
+                [formatNumber(currentCharCount)],
+              )}
             </span>
           )}
         </div>

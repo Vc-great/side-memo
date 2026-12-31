@@ -13,7 +13,7 @@ import {
   type CloudBackupRemoteSummary,
   type DropboxFileMetadata,
 } from '@/schemas/cloudBackup';
-import type { BackupPayload } from '@/schemas/notes';
+import { formatZodIssue, type BackupPayload } from '@/schemas/notes';
 
 export interface ParsedCloudBackupPreview {
   envelope: CloudBackupEnvelope;
@@ -127,7 +127,7 @@ export async function parseAndValidateCloudBackup(
   if (!parsedEnvelope.success) {
     const firstIssue = parsedEnvelope.error.issues[0];
     const detail = firstIssue
-      ? `${firstIssue.path.join('.') || 'root'}: ${firstIssue.message}`
+      ? formatZodIssue(firstIssue)
       : t('cloudBackup.msg.structureUnexpected');
     throw new CloudBackupError({
       category: 'VALIDATION_ERROR',

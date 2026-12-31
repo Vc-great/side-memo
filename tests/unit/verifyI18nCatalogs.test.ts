@@ -209,8 +209,8 @@ sidepanel:
     );
   });
 
-  it('rejects unsafe 3-argument plural t() calls with multiple substitutions in source', () => {
-    const root = createTempProject({
+  it('rejects any 3-argument plural t() call including single-element arrays and variables', () => {
+    const multiArgRoot = createTempProject({
       'src/locales/en.yml': VALID_EN_YML,
       'src/locales/zh_CN.yml': VALID_ZH_YML,
       'src/features/tree/TreeModals.tsx': `
@@ -219,9 +219,34 @@ sidepanel:
         }
       `,
     });
+    expect(() => verifyI18nCatalogs({ rootDir: multiArgRoot })).toThrow(
+      /Unsafe 3-argument plural t\(\) call/,
+    );
 
-    expect(() => verifyI18nCatalogs({ rootDir: root })).toThrow(
-      /Unsafe multi-argument plural t\(\) call/,
+    const singleArrayRoot = createTempProject({
+      'src/locales/en.yml': VALID_EN_YML,
+      'src/locales/zh_CN.yml': VALID_ZH_YML,
+      'src/features/tree/SingleArray.tsx': `
+        export function Demo(t: (k: string, c: number, a: string[]) => string, x: string) {
+          return t('sidepanel.count', 1, [x]);
+        }
+      `,
+    });
+    expect(() => verifyI18nCatalogs({ rootDir: singleArrayRoot })).toThrow(
+      /Unsafe 3-argument plural t\(\) call/,
+    );
+
+    const variableArgRoot = createTempProject({
+      'src/locales/en.yml': VALID_EN_YML,
+      'src/locales/zh_CN.yml': VALID_ZH_YML,
+      'src/features/tree/VariableSubs.tsx': `
+        export function Demo(t: (k: string, c: number, a: string[]) => string, subs: string[]) {
+          return t('sidepanel.count', 1, subs);
+        }
+      `,
+    });
+    expect(() => verifyI18nCatalogs({ rootDir: variableArgRoot })).toThrow(
+      /Unsafe 3-argument plural t\(\) call/,
     );
   });
 

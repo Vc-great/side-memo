@@ -22,6 +22,7 @@ import {
   type DropboxFileMetadata,
 } from '@/schemas/cloudBackup';
 import { SCHEMA_VERSION, type BackupPayload } from '@/schemas/notes';
+import { mockBrowserI18nLocale } from './i18nTestUtils';
 
 const SAMPLE_META: DropboxFileMetadata = {
   id: 'id:backup-1',
@@ -177,6 +178,46 @@ describe('CloudBackupEnvelope validation & canonical fingerprinting', () => {
     await expect(
       parseAndValidateCloudBackup(JSON.stringify(futureEnvelope), SAMPLE_META),
     ).rejects.toMatchObject({ category: 'UNSUPPORTED_VERSION' });
+  });
+
+  it('localizes Zod built-in envelope type validation errors in both zh-CN and en', async () => {
+    const malformedEnvelope = {
+      formatVersion: 1,
+      app: 'SideMemo',
+      sourceDeviceId: '33333333-3333-4333-8333-333333333333',
+      generatedAt: '2026-12-20T12:00:00.000Z',
+      payload: {
+        app: 'SideMemo',
+        schemaVersion: 1,
+        exportedAt: '2026-12-20T12:00:00.000Z',
+        folders: 'not-an-array',
+        notes: [],
+      },
+    };
+
+    mockBrowserI18nLocale('zh-CN');
+    let zhErr: unknown;
+    try {
+      await parseAndValidateCloudBackup(JSON.stringify(malformedEnvelope), SAMPLE_META);
+    } catch (error) {
+      zhErr = error;
+    }
+    expect(zhErr).toBeInstanceOf(CloudBackupError);
+    expect((zhErr as CloudBackupError).category).toBe('VALIDATION_ERROR');
+    expect((zhErr as CloudBackupError).message).toContain('payload.folders: 字段类型无效');
+    expect((zhErr as CloudBackupError).message).not.toMatch(/Invalid input|expected array/i);
+
+    mockBrowserI18nLocale('en');
+    let enErr: unknown;
+    try {
+      await parseAndValidateCloudBackup(JSON.stringify(malformedEnvelope), SAMPLE_META);
+    } catch (error) {
+      enErr = error;
+    }
+    expect(enErr).toBeInstanceOf(CloudBackupError);
+    expect((enErr as CloudBackupError).category).toBe('VALIDATION_ERROR');
+    expect((enErr as CloudBackupError).message).toContain('payload.folders: Invalid field type');
+    expect((enErr as CloudBackupError).message).not.toMatch(/[\u4e00-\u9fff]/);
   });
 });
 

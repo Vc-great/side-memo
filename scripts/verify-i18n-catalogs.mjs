@@ -182,9 +182,10 @@ function isTranslationCall(node) {
 }
 
 /**
- * Detects unsafe 3-argument plural `t(key, count, [...])` calls that pass more than one
- * substitution value. `@wxt-dev/i18n` interpolates substitutions before splitting plural segments
- * on ` | `, so passing user-controlled strings alongside a count can crash rendering.
+ * Detects unsafe 3-argument plural `t(key, count, substitutions)` calls.
+ * `@wxt-dev/i18n` interpolates substitutions before splitting plural segments on ` | `, so passing
+ * ANY explicit substitution argument (even a 1-element array or a variable) can crash rendering
+ * if user text contains ` | `. Split into separate non-plural keys and call `t(key, [...])`.
  */
 export function findUnsafePluralCallsInSource(source, fileName = 'file.tsx') {
   const scriptKind = fileName.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
@@ -200,17 +201,12 @@ export function findUnsafePluralCallsInSource(source, fileName = 'file.tsx') {
 
   const visit = (node) => {
     if (isTranslationCall(node) && node.arguments.length >= 3) {
-      const substitutionsArg = node.arguments[2];
-      const hasMultipleSubstitutions =
-        ts.isArrayLiteralExpression(substitutionsArg) && substitutionsArg.elements.length > 1;
-      if (hasMultipleSubstitutions) {
-        const start = node.getStart(sourceFile);
-        const { line } = sourceFile.getLineAndCharacterOfPosition(start);
-        violations.push({
-          line: line + 1,
-          snippet: (rawLines[line] ?? '').trim(),
-        });
-      }
+      const start = node.getStart(sourceFile);
+      const { line } = sourceFile.getLineAndCharacterOfPosition(start);
+      violations.push({
+        line: line + 1,
+        snippet: (rawLines[line] ?? '').trim(),
+      });
     }
     ts.forEachChild(node, visit);
   };
@@ -586,7 +582,7 @@ export function verifyI18nCatalogs(options = {}) {
   }
   for (const violation of sourceResult.unsafePluralCalls) {
     errors.push(
-      `Unsafe multi-argument plural t() call detected in src/${violation.file}:${violation.line}: ${violation.snippet}`,
+      `Unsafe 3-argument plural t() call detected in src/${violation.file}:${violation.line}: ${violation.snippet}`,
     );
   }
   for (const violation of assetResult.violations) {

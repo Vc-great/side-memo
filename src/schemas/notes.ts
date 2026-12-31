@@ -83,3 +83,52 @@ export type Note = z.infer<typeof NoteSchema>;
 export type WorkspacePrefs = z.infer<typeof WorkspacePrefsSchema>;
 export type StorageMeta = z.infer<typeof StorageMetaSchema>;
 export type BackupPayload = z.infer<typeof BackupPayloadSchema>;
+
+function isLocalizedCustomSchemaMessage(message: string): boolean {
+  return (
+    message === t('backup.validation.invalidUuid') ||
+    message === t('backup.validation.invalidIsoDateTime') ||
+    message === t('backup.validation.folderNameEmpty') ||
+    message === t('backup.validation.folderNameTooLong') ||
+    message === t('backup.validation.noteTitleTooLong')
+  );
+}
+
+/**
+ * Formats any Zod v4 validation issue into a fully localized `<path>: <message>` string,
+ * preserving custom localized schema messages while mapping built-in Zod error codes so
+ * English defaults never leak into Simplified Chinese UI (and vice versa).
+ */
+export function formatZodIssue(issue: z.core.$ZodIssue): string {
+  const path = issue.path.length > 0 ? issue.path.join('.') : 'root';
+  if (isLocalizedCustomSchemaMessage(issue.message)) {
+    return `${path}: ${issue.message}`;
+  }
+
+  let localizedMessage: string;
+  switch (issue.code) {
+    case 'invalid_type':
+      localizedMessage = t('backup.validation.invalidType');
+      break;
+    case 'too_small':
+      localizedMessage = t('backup.validation.tooSmall');
+      break;
+    case 'too_big':
+      localizedMessage = t('backup.validation.tooBig');
+      break;
+    case 'invalid_format':
+      localizedMessage = t('backup.validation.invalidFormat');
+      break;
+    case 'invalid_value':
+      localizedMessage = t('backup.validation.invalidValue');
+      break;
+    case 'unrecognized_keys':
+      localizedMessage = t('backup.validation.unrecognizedKeys');
+      break;
+    default:
+      localizedMessage = t('backup.validation.invalidField');
+      break;
+  }
+
+  return `${path}: ${localizedMessage}`;
+}

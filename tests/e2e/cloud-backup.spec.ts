@@ -685,7 +685,7 @@ test.describe('Phase 2B V1 — Dropbox Cloud Backup Real MV3 Extension E2E (Prot
       await expect(options2.getByTestId('cloud-disconnect-modal')).toBeVisible();
       await options2.getByRole('button', { name: /确\s*认\s*断\s*开/ }).click();
       await expect(options2.getByTestId('cloud-disconnected-view')).toBeVisible();
-      expect(cloudState.revokeCount).toBe(1);
+      await expect.poll(() => cloudState.revokeCount).toBe(1);
       expect(cloudState.fileContent).toContain('重启后补做备份验证');
 
       await sidepanel2.reload();

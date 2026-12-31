@@ -1,7 +1,7 @@
 import { DownloadOutlined, UploadOutlined } from '@ant-design/icons';
 import { Alert, Button, Descriptions, Modal, Radio, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { formatDateTime, formatNumber, getAppLocale, t } from '@/i18n';
+import { formatDateTime, formatNumber, t } from '@/i18n';
 import { cloudBackupCoordinator } from '@/features/cloudBackup/cloudBackupCoordinator';
 import {
   backupRepository,
@@ -84,16 +84,11 @@ function formatExportedAt(isoString: string): string {
   });
 }
 
-const HAN_CHAR_RE = /[\u4e00-\u9fff]/;
-
 function formatRecoveryLastError(lastError: string | null): string {
-  if (!lastError) {
+  if (!lastError || lastError.trim().length === 0) {
     return '';
   }
-  if (getAppLocale() === 'en' && HAN_CHAR_RE.test(lastError)) {
-    return t('backup.recovery.lastErrorOtherLocale');
-  }
-  return t('backup.recovery.lastError', [lastError]);
+  return t('backup.recovery.lastErrorSummary');
 }
 
 function formatRecoveryPhaseLabel(phase: ReplaceRecoveryPhase): string {

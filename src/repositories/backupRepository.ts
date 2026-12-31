@@ -13,6 +13,7 @@ import { createWorkspacePrefsRepository } from '@/repositories/workspacePrefsRep
 import {
   BackupPayloadSchema,
   FolderSchema,
+  formatZodIssue,
   NoteSchema,
   SCHEMA_VERSION,
   type BackupPayload,
@@ -155,10 +156,7 @@ function compareIsoTimestamps(a: string, b: string): number {
 function normalizeAndValidatePayload(candidate: unknown): BackupPreview {
   const parsed = BackupPayloadSchema.safeParse(candidate);
   if (!parsed.success) {
-    const issues = parsed.error.issues.map((issue) => {
-      const path = issue.path.length > 0 ? issue.path.join('.') : 'root';
-      return `${path}: ${issue.message}`;
-    });
+    const issues = parsed.error.issues.map(formatZodIssue);
     throw new BackupValidationError(
       'INVALID_SCHEMA',
       t('backup.repo.validationFailed', [issues[0] ?? t('backup.repo.invalidStructure')]),

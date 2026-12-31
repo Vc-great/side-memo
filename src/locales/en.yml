@@ -24,12 +24,10 @@ sidepanel:
   createNote: 'New note'
   footer:
     localFirst: 'Local-first · Autosave'
-    noteCount:
-      1: '$1 note'
-      n: '$1 notes'
-    charCount:
-      1: '$1 character'
-      n: '$1 characters'
+    noteCountOne: '$1 note'
+    noteCountOther: '$1 notes'
+    charCountOne: '$1 character'
+    charCountOther: '$1 characters'
   save:
     saving: 'Saving...'
     dirty: 'Unsaved changes'
@@ -112,9 +110,8 @@ tree:
   search:
     placeholder: 'Search notes...'
     ariaLabel: 'Search note titles or content'
-    found:
-      1: '$1 matching note found'
-      n: '$1 matching notes found'
+    foundOne: '$1 matching note found'
+    foundOther: '$1 matching notes found'
     empty: 'No notes found containing "$1"'
   toolbar:
     newNote: 'New note'
@@ -212,9 +209,8 @@ tree:
     hardDeleteTitle: 'Permanently delete this note?'
     hardDeleteDesc: 'It cannot be recovered after permanent deletion.'
     emptyOk: 'Empty now'
-    emptyConfirm:
-      1: 'Permanently empty $1 note from the trash? This cannot be undone.'
-      n: 'Permanently empty $1 notes from the trash? This cannot be undone.'
+    emptyConfirmOne: 'Permanently empty $1 note from the trash? This cannot be undone.'
+    emptyConfirmOther: 'Permanently empty $1 notes from the trash? This cannot be undone.'
 
 # ==== T03 #15 region: namespaces `options`, `backup`, `cloudBackup` (only T03 edits this region) ====
 cloudBackup:
@@ -564,8 +560,7 @@ backup:
     phaseCleaning: 'Interrupted while cleaning old data'
     phaseRollbackFailed: 'Automatic rollback did not fully succeed'
     summary: 'Status: $1; snapshot time: $2; contains $3 folders and $4 notes.'
-    lastError: ' Last error: $1'
-    lastErrorOtherLocale: ' Previous error details were recorded in another language; retry restoring or export the recovery snapshot.'
+    lastErrorSummary: ' The previous rollback encountered a storage error; retry restoring or export the recovery snapshot.'
     restore: 'Restore data from before the replace import'
     exportSnapshot: 'Export recovery snapshot (JSON)'
     dismiss: 'Clear recovery record'
@@ -585,6 +580,13 @@ backup:
     folderNameEmpty: 'Folder name cannot be empty'
     folderNameTooLong: 'Folder name cannot exceed 100 characters'
     noteTitleTooLong: 'Note title cannot exceed 200 characters'
+    invalidType: 'Invalid field type'
+    tooSmall: 'Value is below the allowed minimum'
+    tooBig: 'Value exceeds the allowed maximum'
+    invalidFormat: 'Invalid field format'
+    invalidValue: 'Invalid or unsupported field value'
+    unrecognizedKeys: 'Contains unrecognized fields'
+    invalidField: 'Invalid field value'
   repo:
     validationFailed: 'Backup data validation failed: $1'
     invalidStructure: 'invalid structure'
