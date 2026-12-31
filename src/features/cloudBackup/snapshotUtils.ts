@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import {
   backupRepository,
   BackupValidationError,
@@ -103,7 +104,7 @@ export async function parseAndValidateCloudBackup(
   } catch (error: unknown) {
     throw new CloudBackupError({
       category: 'VALIDATION_ERROR',
-      message: '云端备份文件不是有效的 JSON 格式，为防止误覆盖已暂停自动备份。',
+      message: t('cloudBackup.msg.remoteNotJson'),
       cause: error,
     });
   }
@@ -115,7 +116,10 @@ export async function parseAndValidateCloudBackup(
   ) {
     throw new CloudBackupError({
       category: 'UNSUPPORTED_VERSION',
-      message: `云端备份文件版本（v${decoded.formatVersion}）高于当前 SideMemo 支持的版本（v${CLOUD_BACKUP_FORMAT_VERSION}），请升级扩展后再恢复，切勿直接覆盖。`,
+      message: t('cloudBackup.msg.remoteVersionTooNew', [
+        String(decoded.formatVersion),
+        String(CLOUD_BACKUP_FORMAT_VERSION),
+      ]),
     });
   }
 
@@ -124,10 +128,10 @@ export async function parseAndValidateCloudBackup(
     const firstIssue = parsedEnvelope.error.issues[0];
     const detail = firstIssue
       ? `${firstIssue.path.join('.') || 'root'}: ${firstIssue.message}`
-      : '数据结构不符合预期';
+      : t('cloudBackup.msg.structureUnexpected');
     throw new CloudBackupError({
       category: 'VALIDATION_ERROR',
-      message: `云端备份文件格式校验未通过（${detail}），为防止误覆盖已暂停自动备份。`,
+      message: t('cloudBackup.msg.remoteFormatInvalid', [detail]),
     });
   }
 
@@ -138,7 +142,7 @@ export async function parseAndValidateCloudBackup(
     if (error instanceof BackupValidationError) {
       throw new CloudBackupError({
         category: 'VALIDATION_ERROR',
-        message: `云端备份数据校验失败：${error.message}`,
+        message: t('cloudBackup.msg.remoteDataInvalid', [error.message]),
         cause: error,
       });
     }

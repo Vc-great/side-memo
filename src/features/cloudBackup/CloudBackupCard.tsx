@@ -12,6 +12,7 @@ import {
   cloudBackupCoordinator,
   type CloudBackupCoordinator,
 } from '@/features/cloudBackup/cloudBackupCoordinator';
+import { formatDateTime as formatLocaleDateTime, formatNumber, t } from '@/i18n';
 import { getDropboxAppConfig, type DropboxAppConfig } from '@/features/cloudBackup/dropboxConfig';
 import { DropboxIcon } from '@/features/cloudBackup/DropboxIcon';
 import type { ParsedCloudBackupPreview } from '@/features/cloudBackup/snapshotUtils';
@@ -19,6 +20,7 @@ import type { BackupImportMode } from '@/repositories/backupRepository';
 import {
   createDefaultCloudBackupState,
   deriveSidePanelCloudStatus,
+  getCloudIssueMessage,
   type CloudBackupState,
 } from '@/schemas/cloudBackup';
 import { subscribeCloudBackupState } from '@/services/cloudBackupBridge';
@@ -54,13 +56,13 @@ interface TakeoverModalState {
 
 function formatDateTime(isoString: string | null): string {
   if (!isoString) {
-    return '尚未备份';
+    return t('cloudBackup.card.neverBackedUp');
   }
   const date = new Date(isoString);
   if (Number.isNaN(date.getTime())) {
     return isoString;
   }
-  return new Intl.DateTimeFormat('zh-CN', {
+  return formatLocaleDateTime(date, {
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -68,7 +70,7 @@ function formatDateTime(isoString: string | null): string {
     minute: '2-digit',
     second: '2-digit',
     hour12: false,
-  }).format(date);
+  });
 }
 
 function getStatusTagColor(
@@ -185,10 +187,10 @@ export function CloudBackupCard({
       if (result.outcome === 'initialized') {
         setFeedback({
           type: result.draftFlushWarning ? 'warning' : 'success',
-          title: '已连接 Dropbox 并完成首次云端备份',
+          title: t('cloudBackup.card.connected.initializedTitle'),
           description: result.draftFlushWarning
-            ? `已自动开启云端备份；但侧边栏存在未保存草稿提示：${result.draftFlushWarning}`
-            : 'SideMemo 已在你的 Dropbox 专属应用目录中创建备份文件，此后编辑并保存笔记将自动备份。',
+            ? t('cloudBackup.card.connected.initializedWarning', [result.draftFlushWarning])
+            : t('cloudBackup.card.connected.initializedDescription'),
         });
       } else if (result.outcome === 'existing_backup_found') {
         setExistingBackupPrompt({
@@ -197,27 +199,27 @@ export function CloudBackupCard({
         });
         setFeedback({
           type: 'info',
-          title: '检测到 Dropbox 中已有备份文件',
-          description: '为保护云端已有数据，尚未自动覆盖；请选择恢复备份或确认后续写入方式。',
+          title: t('cloudBackup.card.connected.existingTitle'),
+          description: t('cloudBackup.card.connected.existingDescription'),
         });
       } else if (result.outcome === 'corrupted_remote') {
         setFeedback({
           type: 'error',
-          title: '已连接 Dropbox，但云端备份文件无法解析',
+          title: t('cloudBackup.card.connected.corruptedTitle'),
           description: result.error,
         });
       } else if (result.outcome === 'missing_remote') {
         setFeedback({
           type: 'warning',
-          title: '已连接 Dropbox，但既有云端备份文件已不存在',
-          description: '已暂停自动备份，请确认是否重新创建云端备份文件。',
+          title: t('cloudBackup.card.connected.missingTitle'),
+          description: t('cloudBackup.card.connected.missingDescription'),
         });
       }
     } catch (error: unknown) {
       await refreshState();
       setFeedback({
         type: 'error',
-        title: '连接 Dropbox 未完成',
+        title: t('cloudBackup.card.connected.failedTitle'),
         description: error instanceof Error ? error.message : String(error),
       });
     } finally {
@@ -233,17 +235,17 @@ export function CloudBackupCard({
       setState(updated);
       setFeedback({
         type: 'info',
-        title: enabled ? '已开启自动备份' : '已暂停自动备份',
+        title: enabled ? t('cloudBackup.card.auto.onTitle') : t('cloudBackup.card.auto.offTitle'),
         description: enabled
-          ? '后续本地笔记保存后将自动备份到 Dropbox。'
-          : '自动备份已暂停，本地笔记仍正常保存；你可随时手动点击「立即备份」或重新开启。',
+          ? t('cloudBackup.card.auto.onDescription')
+          : t('cloudBackup.card.auto.offDescription'),
       });
       onDataChanged?.();
     } catch (error: unknown) {
       await refreshState();
       setFeedback({
         type: 'error',
-        title: '调整自动备份设置失败',
+        title: t('cloudBackup.card.auto.failedTitle'),
         description: error instanceof Error ? error.message : String(error),
       });
     } finally {
@@ -259,17 +261,17 @@ export function CloudBackupCard({
       setState(result.state);
       setFeedback({
         type: 'success',
-        title: '云端备份已完成',
+        title: t('cloudBackup.card.backup.doneTitle'),
         description: result.state.autoBackupEnabled
-          ? '已将最新本地笔记备份到 Dropbox。'
-          : '已完成本次手动云端备份；自动备份仍保持当前暂停状态。',
+          ? t('cloudBackup.card.backup.doneAuto')
+          : t('cloudBackup.card.backup.doneManual'),
       });
       onDataChanged?.();
     } catch (error: unknown) {
       await refreshState();
       setFeedback({
         type: 'error',
-        title: '立即备份未能完成',
+        title: t('cloudBackup.card.backup.failedTitle'),
         description: error instanceof Error ? error.message : String(error),
       });
     } finally {
@@ -298,7 +300,7 @@ export function CloudBackupCard({
       await refreshState();
       setFeedback({
         type: 'error',
-        title: '读取云端备份失败',
+        title: t('cloudBackup.card.restoreFlow.previewFailedTitle'),
         description: error instanceof Error ? error.message : String(error),
       });
     } finally {
@@ -319,11 +321,18 @@ export function CloudBackupCard({
       });
       setRestoreModal(null);
       setState(result.state);
-      const modeLabel = restoreMode === 'replace' ? '覆盖恢复' : '合并恢复';
+      const modeLabel = t(
+        restoreMode === 'replace'
+          ? 'cloudBackup.card.restoreFlow.modeReplace'
+          : 'cloudBackup.card.restoreFlow.modeMerge',
+      );
       setFeedback({
         type: 'success',
-        title: `云端备份${modeLabel}已完成`,
-        description: `已写入 ${result.importResult.importedFolders} 个目录、${result.importResult.importedNotes} 篇笔记。为避免误覆盖云端来源文件，自动备份当前保持暂停，确认无误后可手动开启。`,
+        title: t('cloudBackup.card.restoreFlow.doneTitle', [modeLabel]),
+        description: t('cloudBackup.card.restoreFlow.doneDescription', [
+          formatNumber(result.importResult.importedFolders),
+          formatNumber(result.importResult.importedNotes),
+        ]),
       });
       onDataChanged?.();
     } catch (error: unknown) {
@@ -331,7 +340,7 @@ export function CloudBackupCard({
       await refreshState();
       setFeedback({
         type: 'error',
-        title: '恢复云端备份失败',
+        title: t('cloudBackup.card.restoreFlow.failedTitle'),
         description: error instanceof Error ? error.message : String(error),
       });
       onDataChanged?.();
@@ -367,7 +376,7 @@ export function CloudBackupCard({
       await refreshState();
       setFeedback({
         type: 'error',
-        title: '获取最新云端备份信息失败',
+        title: t('cloudBackup.card.takeover.fetchFailedTitle'),
         description: error instanceof Error ? error.message : String(error),
       });
     } finally {
@@ -390,8 +399,8 @@ export function CloudBackupCard({
       setState(result.state);
       setFeedback({
         type: 'success',
-        title: '已将当前设备设为备份主设备并更新云端备份',
-        description: '当前本地笔记已写入 Dropbox，并已恢复自动备份。',
+        title: t('cloudBackup.card.takeover.doneTitle'),
+        description: t('cloudBackup.card.takeover.doneDescription'),
       });
       onDataChanged?.();
     } catch (error: unknown) {
@@ -399,7 +408,7 @@ export function CloudBackupCard({
       await refreshState();
       setFeedback({
         type: 'error',
-        title: '接管云端备份未完成',
+        title: t('cloudBackup.card.takeover.failedTitle'),
         description: error instanceof Error ? error.message : String(error),
       });
     } finally {
@@ -415,15 +424,15 @@ export function CloudBackupCard({
       setState(result.state);
       setFeedback({
         type: 'success',
-        title: '已重新创建云端备份文件',
-        description: '当前本地笔记已备份到 Dropbox，并已恢复自动备份。',
+        title: t('cloudBackup.card.recreate.doneTitle'),
+        description: t('cloudBackup.card.recreate.doneDescription'),
       });
       onDataChanged?.();
     } catch (error: unknown) {
       await refreshState();
       setFeedback({
         type: 'error',
-        title: '重新创建云端备份失败',
+        title: t('cloudBackup.card.recreate.failedTitle'),
         description: error instanceof Error ? error.message : String(error),
       });
     } finally {
@@ -443,17 +452,15 @@ export function CloudBackupCard({
       setState(result.state);
       setFeedback({
         type: result.warning ? 'warning' : 'info',
-        title: '已断开 Dropbox 连接',
-        description:
-          result.warning ??
-          '已停止自动备份并清理本机授权凭据。本地笔记与 Dropbox 中的备份文件均完整保留。',
+        title: t('cloudBackup.card.disconnectFlow.doneTitle'),
+        description: result.warning ?? t('cloudBackup.card.disconnectFlow.doneDescription'),
       });
       onDataChanged?.();
     } catch (error: unknown) {
       await refreshState();
       setFeedback({
         type: 'error',
-        title: '断开连接失败',
+        title: t('cloudBackup.card.disconnectFlow.failedTitle'),
         description: error instanceof Error ? error.message : String(error),
       });
     } finally {
@@ -467,12 +474,10 @@ export function CloudBackupCard({
         <Alert
           type="warning"
           showIcon
-          title="Dropbox 授权已失效，需要重新连接"
+          title={t('cloudBackup.card.banner.reauthTitle')}
           description={
             <div className={styles.alertBody}>
-              <span>
-                {state.issue?.message ?? '授权可能已过期或在 Dropbox 中被撤销，本地笔记未受影响。'}
-              </span>
+              <span>{getCloudIssueMessage('reauth_required')}</span>
               <div className={styles.alertActions}>
                 <Button
                   type="primary"
@@ -483,7 +488,7 @@ export function CloudBackupCard({
                   onClick={() => void handleConnect()}
                   data-testid="cloud-banner-reconnect-btn"
                 >
-                  重新连接 Dropbox
+                  {t('cloudBackup.card.reconnect')}
                 </Button>
               </div>
             </div>
@@ -499,12 +504,10 @@ export function CloudBackupCard({
           <Alert
             type="info"
             showIcon
-            title="恢复后自动备份已暂停"
+            title={t('cloudBackup.card.banner.restoredPausedTitle')}
             description={
               <div className={styles.alertBody}>
-                <span>
-                  为防止恢复后的本地数据意外覆盖云端来源文件，自动备份保持暂停。确认笔记无误后，可手动重新开启自动备份。
-                </span>
+                <span>{t('cloudBackup.card.banner.restoredPausedBody')}</span>
                 <div className={styles.alertActions}>
                   <Button
                     type="primary"
@@ -514,7 +517,7 @@ export function CloudBackupCard({
                     onClick={() => void handleToggleAutoBackup(true)}
                     data-testid="cloud-resume-after-restore-btn"
                   >
-                    恢复自动备份
+                    {t('cloudBackup.card.banner.resumeAuto')}
                   </Button>
                 </div>
               </div>
@@ -532,10 +535,12 @@ export function CloudBackupCard({
           <Alert
             type="error"
             showIcon
-            title="检测到云端备份版本冲突，已停止自动覆盖"
+            title={t('cloudBackup.card.banner.conflictTitle')}
             description={
               <div className={styles.alertBody}>
-                <span>{state.issue.message} 本地笔记与云端文件均已完整保留，请选择处理方式：</span>
+                <span>
+                  {getCloudIssueMessage('conflict')} {t('cloudBackup.card.banner.conflictSuffix')}
+                </span>
                 <div className={styles.alertActions}>
                   <Button
                     type="primary"
@@ -546,7 +551,7 @@ export function CloudBackupCard({
                     onClick={() => void handleOpenRestorePreview()}
                     data-testid="cloud-conflict-restore-btn"
                   >
-                    查看并恢复云端备份
+                    {t('cloudBackup.card.banner.conflictRestore')}
                   </Button>
                   <Button
                     size="small"
@@ -555,7 +560,7 @@ export function CloudBackupCard({
                     onClick={() => void handleOpenTakeoverModal('conflict')}
                     data-testid="cloud-conflict-takeover-btn"
                   >
-                    用当前本地数据更新云端
+                    {t('cloudBackup.card.banner.conflictTakeover')}
                   </Button>
                 </div>
               </div>
@@ -569,10 +574,10 @@ export function CloudBackupCard({
           <Alert
             type="warning"
             showIcon
-            title="云端备份由其他设备创建（当前仅可读取与恢复）"
+            title={t('cloudBackup.card.banner.foreignTitle')}
             description={
               <div className={styles.alertBody}>
-                <span>{state.issue.message}</span>
+                <span>{getCloudIssueMessage(state.issue.kind)}</span>
                 <div className={styles.alertActions}>
                   <Button
                     type="primary"
@@ -583,7 +588,7 @@ export function CloudBackupCard({
                     onClick={() => void handleOpenRestorePreview()}
                     data-testid="cloud-foreign-restore-btn"
                   >
-                    恢复云端备份
+                    {t('cloudBackup.card.banner.foreignRestore')}
                   </Button>
                   <Button
                     size="small"
@@ -592,7 +597,7 @@ export function CloudBackupCard({
                     onClick={() => void handleOpenTakeoverModal('foreign_device')}
                     data-testid="cloud-foreign-takeover-btn"
                   >
-                    将当前设备设为备份主设备
+                    {t('cloudBackup.card.banner.foreignTakeover')}
                   </Button>
                 </div>
               </div>
@@ -606,10 +611,10 @@ export function CloudBackupCard({
           <Alert
             type="warning"
             showIcon
-            title="云端备份文件已不存在"
+            title={t('cloudBackup.card.banner.missingTitle')}
             description={
               <div className={styles.alertBody}>
-                <span>{state.issue.message}</span>
+                <span>{getCloudIssueMessage(state.issue.kind)}</span>
                 <div className={styles.alertActions}>
                   <Button
                     type="primary"
@@ -619,7 +624,7 @@ export function CloudBackupCard({
                     onClick={() => void handleRecreateMissingBackup()}
                     data-testid="cloud-recreate-btn"
                   >
-                    重新创建云端备份
+                    {t('cloudBackup.card.banner.recreate')}
                   </Button>
                 </div>
               </div>
@@ -636,10 +641,10 @@ export function CloudBackupCard({
             showIcon
             title={
               state.issue.kind === 'unsupported_version'
-                ? '云端备份版本高于当前扩展'
-                : '云端备份文件格式异常'
+                ? t('cloudBackup.card.banner.unsupportedTitle')
+                : t('cloudBackup.card.banner.corruptedTitle')
             }
-            description={state.issue.message}
+            description={getCloudIssueMessage(state.issue.kind)}
             data-testid="cloud-corrupted-remote-alert"
           />
         );
@@ -653,10 +658,10 @@ export function CloudBackupCard({
           <Alert
             type="warning"
             showIcon
-            title="最近一次云端备份未完成"
+            title={t('cloudBackup.card.banner.transientTitle')}
             description={
               <div className={styles.alertBody}>
-                <span>{state.issue.message}</span>
+                <span>{getCloudIssueMessage(state.issue.kind)}</span>
                 <div className={styles.alertActions}>
                   <Button
                     size="small"
@@ -666,7 +671,7 @@ export function CloudBackupCard({
                     onClick={() => void handleBackupNow()}
                     data-testid="cloud-retry-backup-btn"
                   >
-                    立即重试
+                    {t('cloudBackup.card.banner.retry')}
                   </Button>
                 </div>
               </div>
@@ -691,7 +696,7 @@ export function CloudBackupCard({
           </span>
           <div className={styles.providerTitleWrap}>
             <span className={styles.providerName}>Dropbox</span>
-            <span className={styles.providerTagline}>应用专属目录云端备份（本地优先）</span>
+            <span className={styles.providerTagline}>{t('cloudBackup.card.tagline')}</span>
           </div>
         </div>
 
@@ -706,31 +711,27 @@ export function CloudBackupCard({
           data-testid="cloud-connection-tag"
         >
           {isDisconnected
-            ? '未连接'
+            ? t('cloudBackup.card.connection.disconnected')
             : state.connectionStatus === 'reauth_required'
-              ? '待重新连接'
-              : '已连接'}
+              ? t('cloudBackup.card.connection.reauthRequired')
+              : t('cloudBackup.card.connection.connected')}
         </Tag>
       </div>
 
       {isDisconnected ? (
         <div className={styles.panel} data-testid="cloud-disconnected-view">
-          <p className={styles.description}>
-            授权连接后，SideMemo 会在你的 Dropbox
-            专属应用目录自动初始化备份文件，并在笔记保存后自动备份；无需选择本地目录或安装桌面客户端，所有笔记始终优先保存在本机。
-          </p>
+          <p className={styles.description}>{t('cloudBackup.card.intro')}</p>
 
           <Typography.Text type="secondary" className={styles.privacyNote}>
-            <SafetyCertificateOutlined /> 隐私说明：云端备份文件以明文 JSON 存储在你的 Dropbox
-            专属应用目录中，仅包含目录与笔记数据，不包含授权凭据或未保存草稿。
+            <SafetyCertificateOutlined /> {t('cloudBackup.card.privacyDisconnected')}
           </Typography.Text>
 
           {!resolvedAppConfig.configured && (
             <Alert
               type="info"
               showIcon
-              title="当前构建尚未配置 Dropbox 应用标识"
-              description="此版本为未注入公开应用标识的开发或本地构建。如需启用连接，请按开发与发布配置文档配置构建变量后重新构建。"
+              title={t('cloudBackup.card.unconfiguredTitle')}
+              description={t('cloudBackup.card.unconfiguredDescription')}
               data-testid="cloud-unconfigured-alert"
             />
           )}
@@ -744,7 +745,7 @@ export function CloudBackupCard({
               onClick={() => void handleConnect()}
               data-testid="cloud-connect-btn"
             >
-              连接 Dropbox
+              {t('cloudBackup.card.connect')}
             </Button>
           </div>
         </div>
@@ -752,33 +753,35 @@ export function CloudBackupCard({
         <div className={styles.panel} data-testid="cloud-connected-view">
           <div className={styles.statusGrid}>
             <div className={styles.statusItem}>
-              <span className={styles.statusLabel}>自动备份</span>
+              <span className={styles.statusLabel}>{t('cloudBackup.card.autoBackup')}</span>
               <div className={styles.switchRow}>
                 <Switch
                   checked={state.autoBackupEnabled}
                   loading={togglingAuto}
                   disabled={state.connectionStatus !== 'connected' || isBlockingIssue || busy}
                   onChange={(checked) => void handleToggleAutoBackup(checked)}
-                  aria-label="自动备份开关"
+                  aria-label={t('cloudBackup.card.autoBackupSwitchLabel')}
                   data-testid="cloud-autobackup-switch"
                 />
                 <span className={styles.statusValue}>
-                  {state.autoBackupEnabled ? '已开启' : '已暂停'}
+                  {state.autoBackupEnabled
+                    ? t('cloudBackup.card.autoOn')
+                    : t('cloudBackup.card.autoOff')}
                 </span>
               </div>
             </div>
 
             <div className={styles.statusItem}>
-              <span className={styles.statusLabel}>当前备份状态</span>
+              <span className={styles.statusLabel}>{t('cloudBackup.card.currentStatus')}</span>
               <div className={styles.switchRow}>
                 <Tag color={getStatusTagColor(statusDisplay)} data-testid="cloud-status-tag">
-                  {statusDisplay?.label ?? '已连接'}
+                  {statusDisplay?.label ?? t('cloudBackup.card.statusConnectedFallback')}
                 </Tag>
               </div>
             </div>
 
             <div className={styles.statusItem}>
-              <span className={styles.statusLabel}>最近成功备份时间</span>
+              <span className={styles.statusLabel}>{t('cloudBackup.card.lastBackup')}</span>
               <span className={styles.statusValue} data-testid="cloud-last-backup-time">
                 {formatDateTime(state.lastBackupAt)}
               </span>
@@ -795,7 +798,7 @@ export function CloudBackupCard({
                 onClick={() => void handleConnect()}
                 data-testid="cloud-reconnect-btn"
               >
-                重新连接 Dropbox
+                {t('cloudBackup.card.reconnect')}
               </Button>
             ) : (
               <>
@@ -807,7 +810,7 @@ export function CloudBackupCard({
                   onClick={() => void handleBackupNow()}
                   data-testid="cloud-backup-now-btn"
                 >
-                  立即备份
+                  {t('cloudBackup.card.backupNow')}
                 </Button>
 
                 <Button
@@ -817,7 +820,7 @@ export function CloudBackupCard({
                   onClick={() => void handleOpenRestorePreview()}
                   data-testid="cloud-restore-btn"
                 >
-                  恢复备份
+                  {t('cloudBackup.card.restore')}
                 </Button>
               </>
             )}
@@ -830,13 +833,12 @@ export function CloudBackupCard({
               onClick={() => setDisconnectModalOpen(true)}
               data-testid="cloud-disconnect-btn"
             >
-              断开连接
+              {t('cloudBackup.card.disconnect')}
             </Button>
           </div>
 
           <Typography.Text type="secondary" className={styles.privacyNote}>
-            云端备份以明文 JSON 保存在你的 Dropbox
-            专属应用目录中；所有编辑始终优先保存至本机浏览器存储。
+            {t('cloudBackup.card.privacyConnected')}
           </Typography.Text>
 
           {renderIssueBanner()}
@@ -859,7 +861,7 @@ export function CloudBackupCard({
         <Modal
           open
           destroyOnHidden
-          title="检测到 Dropbox 中已有备份"
+          title={t('cloudBackup.card.existing.title')}
           onCancel={() => setExistingBackupPrompt(null)}
           modalRender={(node) => <div data-testid="cloud-existing-backup-modal">{node}</div>}
           footer={[
@@ -868,7 +870,7 @@ export function CloudBackupCard({
               onClick={() => setExistingBackupPrompt(null)}
               data-testid="cloud-existing-cancel-btn"
             >
-              暂不覆盖（保持暂停）
+              {t('cloudBackup.card.existing.keepPaused')}
             </Button>,
             ...(existingBackupPrompt.isOtherDevice
               ? [
@@ -879,7 +881,7 @@ export function CloudBackupCard({
                     }
                     data-testid="cloud-existing-takeover-btn"
                   >
-                    设为当前设备主备份
+                    {t('cloudBackup.card.existing.takeover')}
                   </Button>,
                 ]
               : []),
@@ -889,7 +891,7 @@ export function CloudBackupCard({
               onClick={() => void handleOpenRestorePreview(existingBackupPrompt)}
               data-testid="cloud-existing-restore-btn"
             >
-              恢复云端备份
+              {t('cloudBackup.card.existing.restore')}
             </Button>,
           ]}
         >
@@ -897,11 +899,11 @@ export function CloudBackupCard({
             <Alert
               type="info"
               showIcon
-              title="已保护云端已有备份，未执行任何自动覆盖"
+              title={t('cloudBackup.card.existing.protectedTitle')}
               description={
                 existingBackupPrompt.isOtherDevice
-                  ? '该备份文件由另一台设备创建。你可以先恢复到本地，或在确认原设备已停止写入后将当前设备设为备份主设备。'
-                  : '检测到云端已存在历史备份，建议先查看统计并按需恢复，再决定是否继续自动备份。'
+                  ? t('cloudBackup.card.existing.otherDevice')
+                  : t('cloudBackup.card.existing.sameDevice')
               }
             />
 
@@ -914,20 +916,22 @@ export function CloudBackupCard({
                 content: { wordBreak: 'break-word' },
               }}
             >
-              <Descriptions.Item label="备份生成时间">
+              <Descriptions.Item label={t('cloudBackup.card.summary.generatedAt')}>
                 {formatDateTime(existingBackupPrompt.preview.summary.generatedAt)}
               </Descriptions.Item>
-              <Descriptions.Item label="来源设备">
-                {existingBackupPrompt.isOtherDevice ? '其他设备' : '当前设备'}
+              <Descriptions.Item label={t('cloudBackup.card.summary.source')}>
+                {existingBackupPrompt.isOtherDevice
+                  ? t('cloudBackup.card.summary.otherDevice')
+                  : t('cloudBackup.card.summary.thisDevice')}
               </Descriptions.Item>
-              <Descriptions.Item label="活跃目录数">
-                {existingBackupPrompt.preview.summary.folderCount}
+              <Descriptions.Item label={t('cloudBackup.card.summary.folders')}>
+                {formatNumber(existingBackupPrompt.preview.summary.folderCount)}
               </Descriptions.Item>
-              <Descriptions.Item label="活跃笔记数">
-                {existingBackupPrompt.preview.summary.activeNoteCount}
+              <Descriptions.Item label={t('cloudBackup.card.summary.notes')}>
+                {formatNumber(existingBackupPrompt.preview.summary.activeNoteCount)}
               </Descriptions.Item>
-              <Descriptions.Item label="回收站笔记数">
-                {existingBackupPrompt.preview.summary.trashedNoteCount}
+              <Descriptions.Item label={t('cloudBackup.card.summary.trash')}>
+                {formatNumber(existingBackupPrompt.preview.summary.trashedNoteCount)}
               </Descriptions.Item>
             </Descriptions>
           </div>
@@ -938,7 +942,7 @@ export function CloudBackupCard({
         <Modal
           open
           destroyOnHidden
-          title="恢复 Dropbox 云端备份"
+          title={t('cloudBackup.card.restoreModal.title')}
           onCancel={() => {
             if (!restoring) {
               setRestoreModal(null);
@@ -953,7 +957,7 @@ export function CloudBackupCard({
               onClick={() => setRestoreModal(null)}
               data-testid="cloud-cancel-restore-btn"
             >
-              取消
+              {t('cloudBackup.card.restoreModal.cancel')}
             </Button>,
             <Button
               key="confirm"
@@ -963,7 +967,9 @@ export function CloudBackupCard({
               onClick={() => void handleConfirmRestore()}
               data-testid="cloud-confirm-restore-btn"
             >
-              {restoreMode === 'replace' ? '确认覆盖恢复' : '确认合并恢复'}
+              {restoreMode === 'replace'
+                ? t('cloudBackup.card.restoreModal.confirmReplace')
+                : t('cloudBackup.card.restoreModal.confirmMerge')}
             </Button>,
           ]}
         >
@@ -977,20 +983,22 @@ export function CloudBackupCard({
                 content: { wordBreak: 'break-word' },
               }}
             >
-              <Descriptions.Item label="备份生成时间">
+              <Descriptions.Item label={t('cloudBackup.card.summary.generatedAt')}>
                 {formatDateTime(restoreModal.preview.summary.generatedAt)}
               </Descriptions.Item>
-              <Descriptions.Item label="来源设备">
-                {restoreModal.isOtherDevice ? '其他设备' : '当前设备'}
+              <Descriptions.Item label={t('cloudBackup.card.summary.source')}>
+                {restoreModal.isOtherDevice
+                  ? t('cloudBackup.card.summary.otherDevice')
+                  : t('cloudBackup.card.summary.thisDevice')}
               </Descriptions.Item>
-              <Descriptions.Item label="活跃目录数">
-                {restoreModal.preview.summary.folderCount}
+              <Descriptions.Item label={t('cloudBackup.card.summary.folders')}>
+                {formatNumber(restoreModal.preview.summary.folderCount)}
               </Descriptions.Item>
-              <Descriptions.Item label="活跃笔记数">
-                {restoreModal.preview.summary.activeNoteCount}
+              <Descriptions.Item label={t('cloudBackup.card.summary.notes')}>
+                {formatNumber(restoreModal.preview.summary.activeNoteCount)}
               </Descriptions.Item>
-              <Descriptions.Item label="回收站笔记数">
-                {restoreModal.preview.summary.trashedNoteCount}
+              <Descriptions.Item label={t('cloudBackup.card.summary.trash')}>
+                {formatNumber(restoreModal.preview.summary.trashedNoteCount)}
               </Descriptions.Item>
             </Descriptions>
 
@@ -998,13 +1006,17 @@ export function CloudBackupCard({
               <Alert
                 type="warning"
                 showIcon
-                title={`检测到 ${restoreModal.preview.payloadPreview.orphanFolderRefsNormalized} 篇笔记的原所属目录缺失`}
-                description="恢复后这些笔记会自动归入根目录，防止数据丢失。"
+                title={t('cloudBackup.card.restoreModal.orphanTitle', [
+                  formatNumber(restoreModal.preview.payloadPreview.orphanFolderRefsNormalized),
+                ])}
+                description={t('cloudBackup.card.restoreModal.orphanDescription')}
               />
             )}
 
             <div className={styles.modeSection}>
-              <span className={styles.modeSectionTitle}>选择恢复方式</span>
+              <span className={styles.modeSectionTitle}>
+                {t('cloudBackup.card.restoreModal.modeSection')}
+              </span>
               <Radio.Group
                 value={restoreMode}
                 onChange={(event) => setRestoreMode(event.target.value as BackupImportMode)}
@@ -1017,10 +1029,12 @@ export function CloudBackupCard({
                   }`}
                 >
                   <Radio value="merge" data-testid="cloud-restore-mode-merge">
-                    <span className={styles.modeTitle}>合并恢复（推荐）</span>
+                    <span className={styles.modeTitle}>
+                      {t('cloudBackup.card.restoreModal.mergeTitle')}
+                    </span>
                   </Radio>
                   <Typography.Text type="secondary" className={styles.modeDesc}>
-                    保留本机已有笔记，按最新修改时间合并同 ID 记录。
+                    {t('cloudBackup.card.restoreModal.mergeDescription')}
                   </Typography.Text>
                 </div>
 
@@ -1030,10 +1044,12 @@ export function CloudBackupCard({
                   }`}
                 >
                   <Radio value="replace" data-testid="cloud-restore-mode-replace">
-                    <span className={styles.modeTitle}>覆盖恢复（谨慎）</span>
+                    <span className={styles.modeTitle}>
+                      {t('cloudBackup.card.restoreModal.replaceTitle')}
+                    </span>
                   </Radio>
                   <Typography.Text type="secondary" className={styles.modeDesc}>
-                    用云端备份完全替换当前本机目录与笔记（自动创建本机恢复快照以防中断）。
+                    {t('cloudBackup.card.restoreModal.replaceDescription')}
                   </Typography.Text>
                 </div>
               </Radio.Group>
@@ -1043,14 +1059,14 @@ export function CloudBackupCard({
               <Alert
                 type="warning"
                 showIcon
-                title="警告：覆盖恢复将替换当前所有本地目录与笔记"
-                description="建议在执行覆盖恢复前先在下方导出本地 JSON 备份。恢复期间将暂时锁定侧边栏编辑。"
+                title={t('cloudBackup.card.restoreModal.replaceWarnTitle')}
+                description={t('cloudBackup.card.restoreModal.replaceWarnDescription')}
                 data-testid="cloud-restore-replace-warning"
               />
             )}
 
             <Typography.Text type="secondary" className={styles.privacyNote}>
-              恢复期间自动备份会保持暂停，恢复完成后需你确认并手动重新开启，避免意外覆盖云端来源文件。
+              {t('cloudBackup.card.restoreModal.pauseNote')}
             </Typography.Text>
           </div>
         </Modal>
@@ -1062,8 +1078,8 @@ export function CloudBackupCard({
           destroyOnHidden
           title={
             takeoverModal.reason === 'conflict'
-              ? '确认用当前本地数据更新云端备份'
-              : '确认将当前设备设为备份主设备'
+              ? t('cloudBackup.card.takeover.titleConflict')
+              : t('cloudBackup.card.takeover.titleForeign')
           }
           onCancel={() => {
             if (!takingOver) {
@@ -1079,7 +1095,7 @@ export function CloudBackupCard({
               onClick={() => setTakeoverModal(null)}
               data-testid="cloud-cancel-takeover-btn"
             >
-              取消
+              {t('cloudBackup.card.restoreModal.cancel')}
             </Button>,
             <Button
               key="confirm"
@@ -1089,7 +1105,7 @@ export function CloudBackupCard({
               onClick={() => void handleConfirmTakeover()}
               data-testid="cloud-confirm-takeover-btn"
             >
-              确认接管并更新云端
+              {t('cloudBackup.card.takeover.confirm')}
             </Button>,
           ]}
         >
@@ -1097,8 +1113,8 @@ export function CloudBackupCard({
             <Alert
               type="warning"
               showIcon
-              title="请先确认其他设备已停止向此 Dropbox 账号写入备份"
-              description="确认后，SideMemo 会再次核对云端文件版本，并使用当前设备的本地笔记更新云端备份文件；若确认期间云端再次变化，写入仍会被自动拒绝以防覆盖。"
+              title={t('cloudBackup.card.takeover.warnTitle')}
+              description={t('cloudBackup.card.takeover.warnDescription')}
             />
 
             <Descriptions
@@ -1110,16 +1126,20 @@ export function CloudBackupCard({
                 content: { wordBreak: 'break-word' },
               }}
             >
-              <Descriptions.Item label="当前云端备份时间">
+              <Descriptions.Item label={t('cloudBackup.card.takeover.cloudTime')}>
                 {formatDateTime(takeoverModal.preview.summary.generatedAt)}
               </Descriptions.Item>
-              <Descriptions.Item label="当前云端来源">
-                {takeoverModal.isOtherDevice ? '其他设备' : '当前设备'}
+              <Descriptions.Item label={t('cloudBackup.card.takeover.cloudSource')}>
+                {takeoverModal.isOtherDevice
+                  ? t('cloudBackup.card.summary.otherDevice')
+                  : t('cloudBackup.card.summary.thisDevice')}
               </Descriptions.Item>
-              <Descriptions.Item label="当前云端数据统计">
-                目录 {takeoverModal.preview.summary.folderCount} · 笔记{' '}
-                {takeoverModal.preview.summary.activeNoteCount} · 回收站{' '}
-                {takeoverModal.preview.summary.trashedNoteCount}
+              <Descriptions.Item label={t('cloudBackup.card.takeover.cloudStats')}>
+                {t('cloudBackup.card.takeover.cloudStatsValue', [
+                  formatNumber(takeoverModal.preview.summary.folderCount),
+                  formatNumber(takeoverModal.preview.summary.activeNoteCount),
+                  formatNumber(takeoverModal.preview.summary.trashedNoteCount),
+                ])}
               </Descriptions.Item>
             </Descriptions>
           </div>
@@ -1130,9 +1150,9 @@ export function CloudBackupCard({
         <Modal
           open
           destroyOnHidden
-          title="确认断开 Dropbox 连接"
-          okText="确认断开"
-          cancelText="取消"
+          title={t('cloudBackup.card.disconnectFlow.title')}
+          okText={t('cloudBackup.card.disconnectFlow.ok')}
+          cancelText={t('cloudBackup.card.disconnectFlow.cancel')}
           okButtonProps={{ danger: true, loading: disconnecting }}
           cancelButtonProps={{ disabled: disconnecting }}
           onCancel={() => {
@@ -1144,9 +1164,9 @@ export function CloudBackupCard({
           modalRender={(node) => <div data-testid="cloud-disconnect-modal">{node}</div>}
         >
           <p style={{ margin: 0 }}>
-            断开后将停止后续自动备份并清除本机 Dropbox 授权凭据。
-            <strong>不会删除任何本地笔记，也不会删除 Dropbox 中的云端备份文件。</strong>
-            确定要断开吗？
+            {t('cloudBackup.card.disconnectFlow.body')}{' '}
+            <strong>{t('cloudBackup.card.disconnectFlow.bodyEmphasis')}</strong>{' '}
+            {t('cloudBackup.card.disconnectFlow.bodyConfirm')}
           </p>
         </Modal>
       )}

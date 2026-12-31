@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import { browser } from 'wxt/browser';
 import { redactSensitiveText } from '@/features/cloudBackup/pkce';
 import { CloudBackupError } from '@/schemas/cloudBackup';
@@ -24,13 +25,13 @@ export function classifyIdentityError(error: unknown): CloudBackupError {
   ) {
     return new CloudBackupError({
       category: 'AUTH_CANCELLED',
-      message: '你已取消 Dropbox 授权连接。',
+      message: t('cloudBackup.msg.userCancelled'),
       cause: error,
     });
   }
   return new CloudBackupError({
     category: 'API_ERROR',
-    message: `Dropbox 授权窗口未完成：${redactSensitiveText(rawMessage)}`,
+    message: t('cloudBackup.msg.authWindowIncomplete', [redactSensitiveText(rawMessage)]),
     cause: error,
   });
 }
@@ -79,7 +80,7 @@ export function createChromeIdentityBridge(): IdentityBridge {
       if (!browser.identity?.launchWebAuthFlow) {
         throw new CloudBackupError({
           category: 'PERMISSION_DENIED',
-          message: '当前扩展尚未获得 identity 授权权限，无法打开 Dropbox 登录窗口。',
+          message: t('cloudBackup.msg.identityMissing'),
         });
       }
       const redirectUrl = await browser.identity.launchWebAuthFlow({
@@ -89,7 +90,7 @@ export function createChromeIdentityBridge(): IdentityBridge {
       if (!redirectUrl) {
         throw new CloudBackupError({
           category: 'AUTH_CANCELLED',
-          message: '你已取消 Dropbox 授权连接。',
+          message: t('cloudBackup.msg.userCancelled'),
         });
       }
       return redirectUrl;

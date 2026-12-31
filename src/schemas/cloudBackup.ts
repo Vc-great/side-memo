@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { formatDateTime, t } from '@/i18n';
 import { BackupPayloadSchema, IsoDateTimeSchema, UuidSchema } from '@/schemas/notes';
 
 export const CLOUD_BACKUP_FORMAT_VERSION = 1 as const;
@@ -227,6 +228,30 @@ export function createDefaultCloudBackupState(
   };
 }
 
+const ISSUE_MESSAGE_KEYS = {
+  conflict: 'cloudBackup.issue.conflict',
+  reauth_required: 'cloudBackup.issue.reauthRequired',
+  network_error: 'cloudBackup.issue.networkError',
+  rate_limited: 'cloudBackup.issue.rateLimited',
+  server_error: 'cloudBackup.issue.serverError',
+  corrupted_remote: 'cloudBackup.issue.corruptedRemote',
+  unsupported_version: 'cloudBackup.issue.unsupportedVersion',
+  missing_remote: 'cloudBackup.issue.missingRemote',
+  foreign_device: 'cloudBackup.issue.foreignDevice',
+  account_mismatch: 'cloudBackup.issue.accountMismatch',
+  draft_flush_failed: 'cloudBackup.issue.draftFlushFailed',
+  unknown_error: 'cloudBackup.issue.unknownError',
+} as const satisfies Record<CloudBackupIssueKind, string>;
+
+/**
+ * Localized, privacy-safe display text for a persisted issue, chosen by its stable `kind`.
+ * The persisted `issue.message` is intentionally never rendered because it may have been stored
+ * in another UI language or contain runtime detail.
+ */
+export function getCloudIssueMessage(kind: CloudBackupIssueKind): string {
+  return t(ISSUE_MESSAGE_KEYS[kind]);
+}
+
 /**
  * Maps multi-dimensional CloudBackupState to the concise Side Panel footer status label.
  * Returns null when Dropbox is not connected so Phase 2A footer remains untouched.
@@ -241,8 +266,8 @@ export function deriveSidePanelCloudStatus(
   if (state.connectionStatus === 'reauth_required') {
     return {
       kind: 'reauth_required',
-      label: '待连接',
-      detail: state.issue?.message ?? 'Dropbox 授权已失效，请前往设置重新连接。',
+      label: t('cloudBackup.status.reauthRequired'),
+      detail: t('cloudBackup.status.reauthRequiredDetail'),
       actionable: true,
     };
   }
@@ -250,8 +275,8 @@ export function deriveSidePanelCloudStatus(
   if (state.issue?.kind === 'conflict') {
     return {
       kind: 'conflict',
-      label: '备份冲突',
-      detail: state.issue.message,
+      label: t('cloudBackup.status.conflict'),
+      detail: getCloudIssueMessage('conflict'),
       actionable: true,
     };
   }
@@ -259,8 +284,8 @@ export function deriveSidePanelCloudStatus(
   if (state.executionStatus === 'backing_up') {
     return {
       kind: 'backing_up',
-      label: '备份中',
-      detail: '正在将已保存的笔记备份到 Dropbox…',
+      label: t('cloudBackup.status.backingUp'),
+      detail: t('cloudBackup.status.backingUpDetail'),
       actionable: false,
     };
   }
@@ -272,8 +297,8 @@ export function deriveSidePanelCloudStatus(
   ) {
     return {
       kind: 'failed',
-      label: '备份失败',
-      detail: state.issue.message,
+      label: t('cloudBackup.status.failed'),
+      detail: getCloudIssueMessage(state.issue.kind),
       actionable: true,
     };
   }
@@ -281,13 +306,13 @@ export function deriveSidePanelCloudStatus(
   if (!state.autoBackupEnabled) {
     const detail =
       state.issue?.kind === 'foreign_device'
-        ? state.issue.message
+        ? getCloudIssueMessage('foreign_device')
         : state.autoBackupPauseReason === 'restored'
-          ? '恢复备份后已暂停自动备份，请前往设置确认后重新开启。'
-          : '自动备份已暂停，可在设置中恢复或手动立即备份。';
+          ? t('cloudBackup.status.pausedRestoredDetail')
+          : t('cloudBackup.status.pausedDetail');
     return {
       kind: 'paused',
-      label: '已暂停',
+      label: t('cloudBackup.status.paused'),
       detail,
       actionable: true,
     };
@@ -296,16 +321,18 @@ export function deriveSidePanelCloudStatus(
   if (state.pendingChanges) {
     return {
       kind: 'pending',
-      label: '待备份',
-      detail: '检测到新的本地修改，将在短暂停顿后自动备份至 Dropbox。',
+      label: t('cloudBackup.status.pending'),
+      detail: t('cloudBackup.status.pendingDetail'),
       actionable: false,
     };
   }
 
   return {
     kind: 'backed_up',
-    label: '已备份',
-    detail: state.lastBackupAt ? `最近成功备份：${state.lastBackupAt}` : '云端备份已是最新。',
+    label: t('cloudBackup.status.backedUp'),
+    detail: state.lastBackupAt
+      ? t('cloudBackup.status.backedUpDetail', [formatDateTime(state.lastBackupAt)])
+      : t('cloudBackup.status.upToDateDetail'),
     actionable: false,
   };
 }
