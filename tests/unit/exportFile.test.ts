@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mockBrowserI18nLocale } from './i18nTestUtils';
 import type { BackupPayload } from '@/schemas/notes';
 import {
   buildBackupFilename,
@@ -50,6 +51,13 @@ describe('exportFile utilities', () => {
   });
 
   describe('buildNoteMarkdownFilename', () => {
+    it('falls back to a localized untitled name only for empty titles', () => {
+      expect(buildNoteMarkdownFilename('')).toBe('无标题笔记.md');
+      mockBrowserI18nLocale('en');
+      expect(buildNoteMarkdownFilename('')).toBe('Untitled note.md');
+      expect(buildNoteMarkdownFilename('产品设计方案')).toBe('产品设计方案.md');
+    });
+
     it('builds sanitized markdown filenames and falls back to 无标题笔记.md', () => {
       expect(buildNoteMarkdownFilename('产品设计方案')).toBe('产品设计方案.md');
       expect(buildNoteMarkdownFilename('项目/计划:2026?')).toBe('项目计划2026.md');

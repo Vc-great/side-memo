@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { mockBrowserI18nLocale } from './i18nTestUtils';
 import { createFolderRepository } from '@/repositories/folderRepository';
 import { createNoteRepository } from '@/repositories/noteRepository';
 import { IMPORT_LOCK_KEY } from '@/repositories/notesStorageKeys';
@@ -14,7 +15,9 @@ import { createWorkspaceStore, WorkspaceWriteLockedError } from '@/stores/worksp
 describe('workspaceImportSync (R09 multi-instance & exclusive lock)', () => {
   beforeEach(() => {
     fakeBrowser.reset();
+    // reset() drops the setup-level i18n mock; the store localizes its lock errors via t().
     vi.restoreAllMocks();
+    mockBrowserI18nLocale('zh-CN');
   });
 
   afterEach(() => {
