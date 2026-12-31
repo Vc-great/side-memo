@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { isSafeExternalUrl, openSafeExternalLink } from '@/features/editor/linkSecurity';
+import {
+  getBlockedLinkMessage,
+  getExternalLinkBlockReason,
+  isSafeExternalUrl,
+  openSafeExternalLink,
+} from '@/features/editor/linkSecurity';
+import { mockBrowserI18nLocale } from './i18nTestUtils';
 
 describe('linkSecurity', () => {
   afterEach(() => {
@@ -77,6 +83,39 @@ describe('linkSecurity', () => {
       expect(openSafeExternalLink('')).toBe(false);
 
       expect(openSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('block reasons and localized messages', () => {
+    it('returns stable block reason codes', () => {
+      expect(getExternalLinkBlockReason('https://example.com')).toBeNull();
+      expect(getExternalLinkBlockReason('mailto:team@sidememo.dev')).toBeNull();
+      expect(getExternalLinkBlockReason('')).toBe('EMPTY');
+      expect(getExternalLinkBlockReason('   ')).toBe('EMPTY');
+      expect(getExternalLinkBlockReason('javascript:alert(1)')).toBe('UNSUPPORTED_PROTOCOL');
+      expect(getExternalLinkBlockReason('data:text/html,x')).toBe('UNSUPPORTED_PROTOCOL');
+      expect(getExternalLinkBlockReason('file:///etc/passwd')).toBe('UNSUPPORTED_PROTOCOL');
+      expect(getExternalLinkBlockReason('/relative/path')).toBe('INVALID_URL');
+      expect(getExternalLinkBlockReason('not a url')).toBe('INVALID_URL');
+      expect(getExternalLinkBlockReason('mailto:')).toBe('INVALID_URL');
+    });
+
+    it('returns localized blocked-link messages in zh-CN, en, and unsupported fallback locales', () => {
+      mockBrowserI18nLocale('zh-CN');
+      expect(getBlockedLinkMessage('EMPTY')).toBe('已拦截空链接。');
+      expect(getBlockedLinkMessage('INVALID_URL')).toBe('已拦截无效的链接地址。');
+      expect(getBlockedLinkMessage('UNSUPPORTED_PROTOCOL')).toBe(
+        '已拦截不支持的链接协议，仅允许 http、https 和 mailto 链接。',
+      );
+
+      for (const uiLocale of ['en', 'ja', 'zh-TW']) {
+        mockBrowserI18nLocale(uiLocale);
+        expect(getBlockedLinkMessage('EMPTY')).toBe('Blocked an empty link.');
+        expect(getBlockedLinkMessage('INVALID_URL')).toBe('Blocked an invalid link URL.');
+        expect(getBlockedLinkMessage('UNSUPPORTED_PROTOCOL')).toBe(
+          'Blocked an unsupported link protocol. Only http, https, and mailto links are allowed.',
+        );
+      }
     });
   });
 });
