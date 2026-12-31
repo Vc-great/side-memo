@@ -15,7 +15,7 @@ interface LocaleLaunchSpec {
   appleLanguage: string;
   chromeLang: string;
   posixLang: string;
-  languageList: string;
+  language: string;
 }
 
 const LOCALE_LAUNCH_SPECS: Record<E2eLocale, LocaleLaunchSpec> = {
@@ -23,25 +23,25 @@ const LOCALE_LAUNCH_SPECS: Record<E2eLocale, LocaleLaunchSpec> = {
     appleLanguage: 'en',
     chromeLang: 'en-US',
     posixLang: 'en_US.UTF-8',
-    languageList: 'en_US:en',
+    language: 'en_US',
   },
   'zh-CN': {
     appleLanguage: 'zh-Hans',
     chromeLang: 'zh-CN',
     posixLang: 'zh_CN.UTF-8',
-    languageList: 'zh_CN:zh',
+    language: 'zh_CN',
   },
   fr: {
     appleLanguage: 'fr',
     chromeLang: 'fr-FR',
     posixLang: 'fr_FR.UTF-8',
-    languageList: 'fr_FR:fr',
+    language: 'fr_FR',
   },
   'zh-TW': {
     appleLanguage: 'zh-Hant',
     chromeLang: 'zh-TW',
     posixLang: 'zh_TW.UTF-8',
-    languageList: 'zh_TW:zh',
+    language: 'zh_TW',
   },
 };
 
@@ -49,6 +49,7 @@ export interface LaunchedExtensionContext {
   context: BrowserContext;
   backgroundWorker: Worker;
   extensionId: string;
+  requestedLocale: E2eLocale;
   uiLanguage: string;
   close: () => Promise<void>;
 }
@@ -195,11 +196,15 @@ export async function launchExtensionContext(options?: {
       const backgroundWorker = await waitForSideMemoWorker(context);
       const extensionId = new URL(backgroundWorker.url()).host;
       const uiLanguage = await readWorkerUiLanguage(backgroundWorker);
+      console.info(
+        `[SideMemo E2E] launched Chromium (platform=${process.platform}, requestedLocale=${locale}, uiLanguage=${uiLanguage}, extensionId=${extensionId})`,
+      );
 
       return {
         context,
         backgroundWorker,
         extensionId,
+        requestedLocale: locale,
         uiLanguage,
         close: async () => {
           await browser.close();
@@ -231,7 +236,7 @@ export async function launchExtensionContext(options?: {
       ...process.env,
       LANG: spec.posixLang,
       LC_ALL: spec.posixLang,
-      LANGUAGE: spec.languageList,
+      LANGUAGE: spec.language,
     },
   });
 
@@ -239,11 +244,15 @@ export async function launchExtensionContext(options?: {
     const backgroundWorker = await waitForSideMemoWorker(context);
     const extensionId = new URL(backgroundWorker.url()).host;
     const uiLanguage = await readWorkerUiLanguage(backgroundWorker);
+    console.info(
+      `[SideMemo E2E] launched Chromium (platform=${process.platform}, requestedLocale=${locale}, uiLanguage=${uiLanguage}, extensionId=${extensionId})`,
+    );
 
     return {
       context,
       backgroundWorker,
       extensionId,
+      requestedLocale: locale,
       uiLanguage,
       close: async () => {
         await context.close();

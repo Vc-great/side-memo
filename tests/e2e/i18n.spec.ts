@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import type { Page } from '@playwright/test';
+import type { Page, Request } from '@playwright/test';
 import { OFFICIAL_EXTENSION_ID } from '../../src/features/cloudBackup/publicAppConfig';
 import { expect, EXTENSION_PATH, launchExtensionContext, test } from './fixtures';
 
@@ -18,7 +18,17 @@ interface SafetyMonitors {
 function attachSafetyMonitors(page: Page): SafetyMonitors {
   const pageErrors: string[] = [];
   const consoleErrors: string[] = [];
-  const externalRequests: string[] = [];
+  const externalRequests = new Set<string>();
+  const context = page.context();
+
+  const onRequest = (request: Request) => {
+    const url = request.url();
+    const allowed =
+      url.startsWith('chrome-extension://') || url.startsWith('data:') || url.startsWith('blob:');
+    if (!allowed) {
+      externalRequests.add(`${request.method()} ${url}`);
+    }
+  };
 
   page.on('pageerror', (error) => {
     pageErrors.push(error.message);
@@ -30,22 +40,20 @@ function attachSafetyMonitors(page: Page): SafetyMonitors {
     }
   });
 
-  page.on('request', (request) => {
-    const url = request.url();
-    const allowed =
-      url.startsWith('chrome-extension://') || url.startsWith('data:') || url.startsWith('blob:');
-    if (!allowed) {
-      externalRequests.push(`${request.method()} ${url}`);
-    }
+  page.on('request', onRequest);
+  context.on('request', onRequest);
+  page.once('close', () => {
+    context.off('request', onRequest);
   });
 
   return {
     assertClean() {
+      const unexpectedRequests = [...externalRequests];
       expect(pageErrors, `Unexpected page errors: ${pageErrors.join(' | ')}`).toEqual([]);
       expect(consoleErrors, `Unexpected console errors: ${consoleErrors.join(' | ')}`).toEqual([]);
       expect(
-        externalRequests,
-        `Unexpected external network requests: ${externalRequests.join(' | ')}`,
+        unexpectedRequests,
+        `Unexpected external network requests: ${unexpectedRequests.join(' | ')}`,
       ).toEqual([]);
     },
   };
@@ -290,9 +298,43 @@ test.describe('Phase 2C i18n Real Extension E2E Regression', () => {
       await expect(options.getByTestId('options-backup-card')).toContainText('Export JSON backup');
       await expect(options.getByTestId('options-cloud-backup-card')).toContainText('Cloud backup');
       await expect(options.getByTestId('cloud-disconnected-view')).toBeVisible();
+      await expect(options.getByTestId('options-privacy-policy-link')).toHaveAttribute(
+        'href',
+        'https://github.com/Vc-great/side-memo/blob/main/PRIVACY.en.md',
+      );
       await assertNoRawTranslationKeys(options, 'Options (en)');
       const optionsText = await options.evaluate(() => document.body.innerText);
       expect(optionsText, 'Options (en) leaked Chinese UI text').not.toMatch(HAN_CHAR_RE);
+
+      // Verify invalid UUID backup JSON reports localized English validation error with zero Chinese
+      const invalidUuidBackup = JSON.stringify({
+        app: 'SideMemo',
+        schemaVersion: 1,
+        exportedAt: '2026-12-21T10:00:00.000Z',
+        folders: [
+          {
+            id: 'not-a-valid-uuid',
+            name: 'Broken Folder',
+            sortOrder: 0,
+            createdAt: '2026-12-21T10:00:00.000Z',
+            updatedAt: '2026-12-21T10:00:00.000Z',
+            deletedAt: null,
+          },
+        ],
+        notes: [],
+      });
+      await options.getByTestId('backup-file-input').setInputFiles({
+        name: 'invalid-uuid.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from(invalidUuidBackup, 'utf8'),
+      });
+      const invalidUuidAlert = options.getByTestId('backup-error-alert');
+      await expect(invalidUuidAlert).toBeVisible();
+      await expect(invalidUuidAlert).toContainText('Must be a valid UUID');
+      const alertText = await invalidUuidAlert.innerText();
+      expect(alertText, 'Options (en) schema validation error leaked Chinese').not.toMatch(
+        HAN_CHAR_RE,
+      );
 
       sidepanelSafety.assertClean();
       optionsSafety.assertClean();
@@ -359,6 +401,10 @@ test.describe('Phase 2C i18n Real Extension E2E Regression', () => {
       await expect(options.getByRole('heading', { name: 'SideMemo 设置' })).toBeVisible();
       await expect(options.getByTestId('options-backup-card')).toContainText('本地数据备份与恢复');
       await expect(options.getByTestId('options-cloud-backup-card')).toContainText('云端备份');
+      await expect(options.getByTestId('options-privacy-policy-link')).toHaveAttribute(
+        'href',
+        'https://github.com/Vc-great/side-memo/blob/main/PRIVACY.md',
+      );
       await assertNoRawTranslationKeys(options, 'Options (zh_CN)');
 
       sidepanelSafety.assertClean();
@@ -633,6 +679,69 @@ test.describe('Phase 2C i18n Real Extension E2E Regression', () => {
         optSafety.assertClean();
         await sidepanel.close();
         await options.close();
+      } finally {
+        await launched.close();
+      }
+    }
+  });
+
+  test('renders delete-folder confirmation safely when folder name contains " | " in both en and zh_CN', async () => {
+    for (const locale of ['en', 'zh-CN'] as const) {
+      const launched = await launchExtensionContext({ locale });
+      try {
+        const sidepanel = await launched.context.newPage();
+        const spSafety = attachSafetyMonitors(sidepanel);
+        await sidepanel.setViewportSize({ width: 1000, height: 800 });
+        await sidepanel.goto(`chrome-extension://${launched.extensionId}/sidepanel.html`);
+
+        // Create folder named "A | B"
+        await sidepanel.getByTestId('new-folder-btn').click();
+        await sidepanel.getByTestId('folder-name-input').fill('A | B');
+        await sidepanel.locator('.ant-modal-footer .ant-btn-primary').click();
+
+        // Find the created folder row and create a note inside it
+        const folderRow = sidepanel
+          .locator('[data-testid^="folder-row-"]')
+          .filter({ hasText: 'A | B' })
+          .first();
+        await expect(folderRow).toBeVisible();
+        const folderTestId = await folderRow.getAttribute('data-testid');
+        const folderId = folderTestId?.replace('folder-row-', '') ?? '';
+        expect(folderId.length).toBeGreaterThan(0);
+
+        await sidepanel.getByTestId(`folder-new-note-${folderId}`).click();
+        await expect(sidepanel.getByTestId('note-title-input')).toBeVisible();
+
+        // Open folder actions menu -> Delete folder
+        await sidepanel.getByTestId(`folder-menu-${folderId}`).click();
+        const menu = sidepanel
+          .locator(
+            '.ant-dropdown:not(.ant-dropdown-hidden):not([class*="-leave"]) .ant-dropdown-menu',
+          )
+          .first();
+        await expect(menu).toBeVisible();
+        const deleteFolderText = locale === 'en' ? 'Delete folder' : '删除目录';
+        await menu
+          .locator('.ant-dropdown-menu-item', { hasText: deleteFolderText })
+          .first()
+          .click();
+
+        // Verify delete-folder modal renders without throwing and displays "A | B" + confirm button
+        const modalBody = sidepanel.getByTestId('delete-folder-modal-body');
+        await expect(modalBody).toBeVisible();
+        await expect(modalBody).toContainText('A | B');
+        if (locale === 'en') {
+          await expect(modalBody).toContainText('Folder "A | B" contains 1 note.');
+        } else {
+          await expect(modalBody).toContainText('目录「A | B」内包含 1 篇笔记');
+        }
+        await expect(
+          sidepanel.locator('.ant-modal-footer button', { hasText: deleteFolderText }),
+        ).toBeVisible();
+
+        await assertNoRawTranslationKeys(sidepanel, `Delete folder "A | B" (${locale})`);
+        spSafety.assertClean();
+        await sidepanel.close();
       } finally {
         await launched.close();
       }
