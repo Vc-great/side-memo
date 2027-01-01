@@ -13,6 +13,7 @@ import {
   verifyArtifactEntries,
   verifyBuildArtifacts,
 } from '../../scripts/verify-release-build.mjs';
+import { LOCALE_FILES, writeLocaleFiles } from './localeFixtures';
 
 function createZipBuffer(files: Record<string, string | Buffer>): Buffer {
   const localParts: Buffer[] = [];
@@ -73,6 +74,7 @@ function buildValidFixture() {
   const manifestObj = {
     manifest_version: 3,
     name: 'SideMemo',
+    default_locale: 'en',
     version: '0.1.0',
     minimum_chrome_version: '116',
     permissions: ['sidePanel', 'storage'],
@@ -105,6 +107,7 @@ function buildValidFixture() {
     ['options.html', htmlWithFavicon],
     ['sidepanel.html', htmlWithFavicon],
     ['favicon.svg', faviconSvg.toString('utf-8')],
+    ...Object.entries(LOCALE_FILES),
   ]);
 
   const binaryEntries = new Map<string, Buffer>([
@@ -302,6 +305,7 @@ describe('Release build icon quality gates (A06, A07)', () => {
       }
       const manifestStr = JSON.stringify(manifestObj);
       const bundleStr = `const APP_KEY = "${DEFAULT_DROPBOX_APP_KEY}";`;
+      writeLocaleFiles(unpackedDir);
       fs.writeFileSync(path.join(unpackedDir, 'manifest.json'), manifestStr);
       fs.writeFileSync(path.join(unpackedDir, 'chunks/options.js'), bundleStr);
 
@@ -314,6 +318,7 @@ describe('Release build icon quality gates (A06, A07)', () => {
           'manifest.json': manifestStr,
           'chunks/options.js': bundleStr,
           ...iconsWithout128,
+          ...LOCALE_FILES,
         }),
       );
 
@@ -329,5 +334,45 @@ describe('Release build icon quality gates (A06, A07)', () => {
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('Release build locale gate (Phase 2C)', () => {
+  const run = (mutate: (e: Map<string, string>, m: Record<string, unknown>) => void) => {
+    const { entries, binaryEntries, manifestObj } = buildValidFixture();
+    const manifest = { ...manifestObj } as Record<string, unknown>;
+    mutate(entries, manifest);
+    entries.set('manifest.json', JSON.stringify(manifest));
+    return () =>
+      verifyArtifactEntries({
+        artifactLabel: 'chrome-mv3',
+        entries,
+        binaryEntries,
+        target: 'unpacked',
+        requireRelease: true,
+        expectedAppKey: DEFAULT_DROPBOX_APP_KEY,
+        expectedPublicKeyOverride: '',
+        officialExtensionId: OFFICIAL_EXTENSION_ID,
+        canonicalIconDir: path.resolve(process.cwd(), 'public/icon'),
+      });
+  };
+
+  it('passes with default_locale en and both catalogs', () => {
+    expect(run(() => undefined)).not.toThrow();
+  });
+
+  it('fails when default_locale is missing or not en', () => {
+    expect(run((_e, m) => delete m.default_locale)).toThrow(/default_locale must be "en"/);
+    expect(run((_e, m) => (m.default_locale = 'zh_CN'))).toThrow(/default_locale must be "en"/);
+  });
+
+  it('fails when a required locale catalog is missing', () => {
+    expect(run((e) => e.delete('_locales/zh_CN/messages.json'))).toThrow(
+      /_locales\/zh_CN\/messages\.json not found/,
+    );
+  });
+
+  it('fails when a manifest __MSG_ reference is undefined in a catalog', () => {
+    expect(run((_e, m) => (m.description = '__MSG_missing_key__'))).toThrow(/__MSG_missing_key__/);
   });
 });

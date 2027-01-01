@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App as AntdApp, ConfigProvider } from 'antd';
+import enUS from 'antd/locale/en_US';
 import zhCN from 'antd/locale/zh_CN';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
@@ -18,6 +19,7 @@ import { SCHEMA_VERSION, type BackupPayload } from '@/schemas/notes';
 import { subscribeWorkspaceImportSync } from '@/services/workspaceImportSync';
 import { createWorkspaceStore } from '@/stores/workspaceStore';
 import { sideMemoTheme } from '@/styles/theme';
+import { mockBrowserI18nLocale } from './i18nTestUtils';
 
 function renderBackupPanel(onDataChanged?: () => void) {
   return render(
@@ -483,7 +485,8 @@ describe('BackupPanel', () => {
 
     const recoveryAlert = await screen.findByTestId('backup-recovery-alert');
     expect(recoveryAlert).toHaveTextContent('覆盖导入自动回滚未完全成功');
-    expect(recoveryAlert).toHaveTextContent('Simulated disk busy during rollback');
+    expect(recoveryAlert).toHaveTextContent('上次恢复操作遇到存储异常');
+    expect(recoveryAlert).not.toHaveTextContent('Simulated disk busy during rollback');
 
     // First verify user can export recovery snapshot as JSON.
     await user.click(screen.getByTestId('backup-export-recovery-btn'));
@@ -634,5 +637,217 @@ describe('BackupPanel', () => {
     const storedTitles = (await noteRepository.list()).map((n) => n.title);
     expect(storedTitles).toContain('选项页 A 导入笔记');
     expect(storedTitles).not.toContain('选项页 B 导入笔记');
+  });
+
+  it('localizes Zod built-in type validation errors in zh-CN without raw English Zod wording', async () => {
+    const user = userEvent.setup();
+    const invalidTypePayload = {
+      app: 'SideMemo',
+      schemaVersion: 1,
+      exportedAt: '2026-12-21T10:00:00.000Z',
+      folders: 'not-an-array',
+      notes: [],
+    };
+
+    renderBackupPanel();
+    await user.upload(
+      screen.getByTestId('backup-file-input') as HTMLInputElement,
+      createJsonFile(JSON.stringify(invalidTypePayload), 'bad-type.json'),
+    );
+
+    const errorAlert = await screen.findByTestId('backup-error-alert');
+    expect(errorAlert).toHaveTextContent('folders: 字段类型无效');
+    expect(errorAlert.textContent ?? '').not.toMatch(/Invalid input|expected array/i);
+  });
+});
+
+describe.each([['en'], ['de']])('BackupPanel in English (ui language %s)', (uiLanguage) => {
+  beforeEach(() => {
+    fakeBrowser.reset();
+    mockBrowserI18nLocale(uiLanguage);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function renderEnglishPanel() {
+    return render(
+      <ConfigProvider locale={enUS} theme={sideMemoTheme}>
+        <AntdApp>
+          <BackupPanel />
+        </AntdApp>
+      </ConfigProvider>,
+    );
+  }
+
+  it('localizes stats, export success and invalid JSON validation errors', async () => {
+    const user = userEvent.setup();
+    await noteRepository.create({ title: 'Weekly', content: 'notes' });
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(() => 'blob:sidememo-export');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+    const { container } = renderEnglishPanel();
+    await waitFor(() => {
+      expect(screen.getByTestId('backup-stat-notes')).toHaveTextContent('1');
+    });
+    expect(screen.getByTestId('backup-export-btn')).toHaveTextContent('Export JSON backup');
+    expect(screen.getByTestId('backup-import-btn')).toHaveTextContent('Import JSON backup');
+
+    await user.click(screen.getByTestId('backup-export-btn'));
+    const success = await screen.findByTestId('backup-success-alert');
+    expect(success).toHaveTextContent('JSON backup exported');
+    expect(success).toHaveTextContent('1 active notes');
+
+    await user.upload(
+      screen.getByTestId('backup-file-input') as HTMLInputElement,
+      createJsonFile('{ invalid json !!!', 'broken.json'),
+    );
+    const error = await screen.findByTestId('backup-error-alert');
+    expect(error).toHaveTextContent('Backup file validation failed; local data was not changed');
+    expect(error).toHaveTextContent('is not valid JSON');
+    expect(container.textContent ?? '').not.toMatch(/[\u4e00-\u9fff]/);
+  });
+
+  it('shows honest replace-import risk wording and an explicit English confirm button', async () => {
+    const user = userEvent.setup();
+    const now = '2026-12-19T13:00:00.000Z';
+    const payload: BackupPayload = {
+      app: 'SideMemo',
+      schemaVersion: 1,
+      exportedAt: now,
+      folders: [],
+      notes: [
+        {
+          id: crypto.randomUUID(),
+          folderId: crypto.randomUUID(),
+          title: 'Orphan',
+          content: 'x',
+          pinned: false,
+          createdAt: now,
+          updatedAt: now,
+          revision: 1,
+          deletedAt: null,
+        },
+      ],
+    };
+    renderEnglishPanel();
+    await user.upload(
+      screen.getByTestId('backup-file-input') as HTMLInputElement,
+      createJsonFile(JSON.stringify(payload)),
+    );
+    const modal = await screen.findByTestId('backup-import-confirm-modal');
+    expect(within(modal).getByTestId('backup-confirm-import-btn')).toHaveTextContent(
+      'Confirm merge import',
+    );
+    expect(within(modal).getByTestId('backup-orphan-warning')).toHaveTextContent(
+      '1 notes have a missing or deleted folder',
+    );
+    expect(modal).toHaveTextContent('Merge import (recommended)');
+
+    await user.click(within(modal).getByTestId('backup-mode-replace'));
+    const warning = within(modal).getByTestId('backup-replace-warning');
+    expect(warning).toHaveTextContent('Warning: replace import overwrites');
+    expect(warning).toHaveTextContent('no cross-key atomic transactions');
+    expect(warning).toHaveTextContent('Export a backup of your current data first');
+    expect(within(modal).getByTestId('backup-confirm-import-btn')).toHaveTextContent(
+      'Confirm replace import',
+    );
+    expect(modal.textContent ?? '').not.toMatch(/[\u4e00-\u9fff]/);
+  });
+
+  it('localizes repository error messages while keeping stable error codes', () => {
+    let caught: unknown;
+    try {
+      backupRepository.parseAndValidateBackup('not json');
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toMatchObject({ code: 'INVALID_JSON' });
+    expect((caught as Error).message).toMatch(/^The backup file is not valid JSON: /);
+  });
+
+  it('localizes schema UUID validation errors in English with zero Chinese characters', async () => {
+    const user = userEvent.setup();
+    const invalidPayload = {
+      app: 'SideMemo',
+      schemaVersion: 1,
+      exportedAt: '2026-12-21T10:00:00.000Z',
+      folders: [
+        {
+          id: 'not-a-uuid',
+          name: 'Broken Folder',
+          sortOrder: 0,
+          createdAt: '2026-12-21T10:00:00.000Z',
+          updatedAt: '2026-12-21T10:00:00.000Z',
+          deletedAt: null,
+        },
+      ],
+      notes: [],
+    };
+
+    renderEnglishPanel();
+    await user.upload(
+      screen.getByTestId('backup-file-input') as HTMLInputElement,
+      createJsonFile(JSON.stringify(invalidPayload), 'invalid-uuid.json'),
+    );
+
+    const errorAlert = await screen.findByTestId('backup-error-alert');
+    expect(errorAlert).toHaveTextContent(
+      'Backup file validation failed; local data was not changed',
+    );
+    expect(errorAlert).toHaveTextContent('folders.0.id: Must be a valid UUID');
+    expect(errorAlert.textContent ?? '').not.toMatch(/[\u4e00-\u9fff]/);
+  });
+
+  it('hides persisted Chinese lastError residue in English recovery snapshot alert', async () => {
+    const note = await noteRepository.create({ title: 'Existing', content: 'keep' });
+    const now = '2026-12-21T10:00:00.000Z';
+
+    await fakeBrowser.storage.local.set({
+      [REPLACE_RECOVERY_KEY]: {
+        importId: 'legacy-zh-error',
+        schemaVersion: SCHEMA_VERSION,
+        phase: 'rollback-failed',
+        createdAt: now,
+        updatedAt: now,
+        previousEntries: {
+          [buildNoteStorageKey(note.id)]: note,
+        },
+        newlyAddedKeys: [],
+        expectedTargetKeys: [],
+        lastError: '自动回滚失败：磁盘空间不足',
+      },
+    });
+
+    renderEnglishPanel();
+    const recoveryAlert = await screen.findByTestId('backup-recovery-alert');
+    expect(recoveryAlert).toHaveTextContent('Replace import rollback did not fully succeed');
+    expect(recoveryAlert).toHaveTextContent(
+      'The previous rollback encountered a storage error; retry restoring or export the recovery snapshot.',
+    );
+    expect(recoveryAlert.textContent ?? '').not.toMatch(/[\u4e00-\u9fff]/);
+  });
+
+  it('localizes Zod built-in type validation errors in English with zero Chinese characters', async () => {
+    const user = userEvent.setup();
+    const invalidTypePayload = {
+      app: 'SideMemo',
+      schemaVersion: 1,
+      exportedAt: '2026-12-21T10:00:00.000Z',
+      folders: 'not-an-array',
+      notes: [],
+    };
+
+    renderEnglishPanel();
+    await user.upload(
+      screen.getByTestId('backup-file-input') as HTMLInputElement,
+      createJsonFile(JSON.stringify(invalidTypePayload), 'bad-type-en.json'),
+    );
+
+    const errorAlert = await screen.findByTestId('backup-error-alert');
+    expect(errorAlert).toHaveTextContent('folders: Invalid field type');
+    expect(errorAlert.textContent ?? '').not.toMatch(/[\u4e00-\u9fff]/);
   });
 });

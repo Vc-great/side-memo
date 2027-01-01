@@ -1,8 +1,8 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { chromium, type BrowserContext } from '@playwright/test';
-import { expect, EXTENSION_PATH, test } from './fixtures';
+import type { BrowserContext } from '@playwright/test';
+import { expect, EXTENSION_PATH, launchExtensionContext, test } from './fixtures';
 
 import {
   DEFAULT_EXTENSION_PUBLIC_KEY,
@@ -385,7 +385,6 @@ test.describe('Phase 2B V1 — Dropbox Cloud Backup Real MV3 Extension E2E (Prot
   test('Test C2 — Auto-backup, pause/manual backupNow, rev conflict + takeover, cloud restore, reopen & Chrome restart catch-up, token refresh, disconnect & leak audit (A04, A07–A12, A14–A16, A18, A20)', async () => {
     mkdirSync(SCREENSHOT_DIR, { recursive: true });
     const userDataDir = mkdtempSync(path.join(tmpdir(), 'sidememo-phase2b-e2e-'));
-    const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
 
     const initialAccessToken = 'sl.e2e-cloud-secret-access-abcdef';
     const initialRefreshToken = 'e2e-cloud-secret-refresh-zyxwvu';
@@ -407,21 +406,10 @@ test.describe('Phase 2B V1 — Dropbox Cloud Backup Real MV3 Extension E2E (Prot
     };
 
     try {
-      // Session 1: Persistent Chromium context
-      const context1 = await chromium.launchPersistentContext(userDataDir, {
-        ...(executablePath ? { executablePath } : { channel: 'chromium' }),
-        headless: true,
-        args: [
-          `--disable-extensions-except=${EXTENSION_PATH}`,
-          `--load-extension=${EXTENSION_PATH}`,
-        ],
-      });
-
-      let [sw1] = context1.serviceWorkers();
-      if (!sw1) {
-        sw1 = await context1.waitForEvent('serviceworker');
-      }
-      const extensionId = new URL(sw1.url()).host;
+      // Session 1: Persistent Chromium context (pinned to zh-CN for consistent Chinese UI assertions)
+      const session1 = await launchExtensionContext({ locale: 'zh-CN', userDataDir });
+      const context1 = session1.context;
+      const extensionId = session1.extensionId;
       await installMockDropboxRoutes(context1, cloudState);
 
       const options1 = await context1.newPage();
@@ -637,20 +625,14 @@ test.describe('Phase 2B V1 — Dropbox Cloud Backup Real MV3 Extension E2E (Prot
       await expect(sidepanel1.getByTestId('save-status')).toContainText('本地已保存');
       await sidepanel1.close();
       await options1.close();
-      await context1.close();
+      await session1.close();
 
       // Relaunch Chromium on SAME userDataDir with network back online and old access token expired!
       cloudState.offline = false;
       cloudState.validAccessTokens.clear();
 
-      const context2 = await chromium.launchPersistentContext(userDataDir, {
-        ...(executablePath ? { executablePath } : { channel: 'chromium' }),
-        headless: true,
-        args: [
-          `--disable-extensions-except=${EXTENSION_PATH}`,
-          `--load-extension=${EXTENSION_PATH}`,
-        ],
-      });
+      const session2 = await launchExtensionContext({ locale: 'zh-CN', userDataDir });
+      const context2 = session2.context;
       await installMockDropboxRoutes(context2, cloudState);
 
       const sidepanel2 = await context2.newPage();
@@ -703,14 +685,14 @@ test.describe('Phase 2B V1 — Dropbox Cloud Backup Real MV3 Extension E2E (Prot
       await expect(options2.getByTestId('cloud-disconnect-modal')).toBeVisible();
       await options2.getByRole('button', { name: /确\s*认\s*断\s*开/ }).click();
       await expect(options2.getByTestId('cloud-disconnected-view')).toBeVisible();
-      expect(cloudState.revokeCount).toBe(1);
+      await expect.poll(() => cloudState.revokeCount).toBe(1);
       expect(cloudState.fileContent).toContain('重启后补做备份验证');
 
       await sidepanel2.reload();
       await expect(sidepanel2.getByTestId('file-tree-list')).toContainText('重启后补做备份验证');
       await expect(sidepanel2.getByTestId('cloud-backup-status')).toHaveCount(0);
 
-      await context2.close();
+      await session2.close();
     } finally {
       rmSync(userDataDir, { recursive: true, force: true });
     }

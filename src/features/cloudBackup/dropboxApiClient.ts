@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import { z } from 'zod';
 import { encodeDropboxApiArgHeader, redactSensitiveText } from '@/features/cloudBackup/pkce';
 import {
@@ -253,7 +254,7 @@ export class DropboxApiClient {
         dropboxErrorSummary: summary
           ? redactSensitiveText(summary, [params.code, params.codeVerifier])
           : null,
-        message: 'Dropbox 授权验证失败，请重试连接。',
+        message: t('cloudBackup.msg.authVerifyFailed'),
       });
     }
 
@@ -264,7 +265,7 @@ export class DropboxApiClient {
       throw new CloudBackupError({
         category: 'VALIDATION_ERROR',
         httpStatus: response.status,
-        message: 'Dropbox 授权响应格式异常，请稍后重试。',
+        message: t('cloudBackup.msg.authResponseMalformed'),
         cause: error,
       });
     }
@@ -274,7 +275,7 @@ export class DropboxApiClient {
       throw new CloudBackupError({
         category: 'VALIDATION_ERROR',
         httpStatus: response.status,
-        message: 'Dropbox 未返回长期访问凭据，请重新完成授权。',
+        message: t('cloudBackup.msg.noRefreshToken'),
       });
     }
 
@@ -314,7 +315,7 @@ export class DropboxApiClient {
       ) {
         throw new CloudBackupError({
           category: 'SESSION_CHANGED',
-          message: 'Dropbox 连接会话已变更，已中止旧请求。',
+          message: t('cloudBackup.msg.sessionChangedReq'),
         });
       }
       return shared;
@@ -329,14 +330,14 @@ export class DropboxApiClient {
       if (!currentSession) {
         throw new CloudBackupError({
           category: 'TOKEN_REVOKED',
-          message: '当前未找到有效的 Dropbox 授权连接，请重新连接。',
+          message: t('cloudBackup.msg.noValidAuth'),
         });
       }
 
       if (expectedSessionId !== undefined && currentSession.sessionId !== expectedSessionId) {
         throw new CloudBackupError({
           category: 'SESSION_CHANGED',
-          message: 'Dropbox 连接会话已变更，已中止旧请求。',
+          message: t('cloudBackup.msg.sessionChangedReq'),
         });
       }
 
@@ -384,7 +385,7 @@ export class DropboxApiClient {
               category: 'TOKEN_REVOKED',
               httpStatus: response.status,
               dropboxErrorSummary: parsedError.oauthError ?? parsedError.errorSummary,
-              message: 'Dropbox 授权已失效或被撤销，请重新连接 Dropbox。',
+              message: t('cloudBackup.msg.authRevokedReconnect'),
             });
           }
         }
@@ -395,7 +396,7 @@ export class DropboxApiClient {
             retryAfterSeconds:
               parseRetryAfterHeader(response.headers) ?? parsedError.retryAfterSeconds,
             dropboxErrorSummary: parsedError.errorSummary ?? parsedError.oauthError,
-            message: 'Dropbox 请求过于频繁，请稍后重试。',
+            message: t('cloudBackup.msg.tooManyRequests'),
           });
         }
         throw new CloudBackupError({
@@ -404,8 +405,8 @@ export class DropboxApiClient {
           dropboxErrorSummary: parsedError.oauthError ?? parsedError.errorSummary,
           message:
             response.status >= 500
-              ? 'Dropbox 服务暂时不可用，请稍后重试。'
-              : '刷新 Dropbox 授权失败，请稍后重试或重新连接。',
+              ? t('cloudBackup.msg.dropboxUnavailable')
+              : t('cloudBackup.msg.refreshFailed'),
         });
       }
 
@@ -416,7 +417,7 @@ export class DropboxApiClient {
         throw new CloudBackupError({
           category: 'VALIDATION_ERROR',
           httpStatus: response.status,
-          message: 'Dropbox 授权刷新响应格式异常。',
+          message: t('cloudBackup.msg.refreshMalformed'),
           cause: error,
         });
       }
@@ -426,7 +427,7 @@ export class DropboxApiClient {
         throw new CloudBackupError({
           category: 'VALIDATION_ERROR',
           httpStatus: response.status,
-          message: 'Dropbox 授权刷新响应结构异常。',
+          message: t('cloudBackup.msg.refreshBadShape'),
         });
       }
 
@@ -435,7 +436,7 @@ export class DropboxApiClient {
       if (!latestSession || latestSession.sessionId !== currentSession.sessionId) {
         throw new CloudBackupError({
           category: 'SESSION_CHANGED',
-          message: 'Dropbox 连接已断开或已切换账号，已放弃旧会话刷新结果。',
+          message: t('cloudBackup.msg.refreshStale'),
         });
       }
 
@@ -482,7 +483,7 @@ export class DropboxApiClient {
         category: response.status === 401 ? 'TOKEN_REVOKED' : 'API_ERROR',
         httpStatus: response.status,
         dropboxErrorSummary: parsedError.errorSummary,
-        message: '远端撤销 Dropbox 授权未能完成。',
+        message: t('cloudBackup.msg.revokeRemoteFailed'),
       });
     }
 
@@ -534,7 +535,7 @@ export class DropboxApiClient {
       };
     }
 
-    throw this.buildApiError(response.status, parsedError, '检查云端备份状态失败');
+    throw this.buildApiError(response.status, parsedError, t('cloudBackup.msg.checkFailed'));
   }
 
   /**
@@ -574,7 +575,7 @@ export class DropboxApiClient {
     const rawText = await response.text();
     if (!response.ok) {
       const parsedError = parseDropboxErrorBody(rawText);
-      throw this.buildApiError(response.status, parsedError, '上传云端备份失败');
+      throw this.buildApiError(response.status, parsedError, t('cloudBackup.msg.uploadFailed'));
     }
 
     let parsedJson: unknown;
@@ -584,7 +585,7 @@ export class DropboxApiClient {
       throw new CloudBackupError({
         category: 'VALIDATION_ERROR',
         httpStatus: response.status,
-        message: 'Dropbox 上传响应格式异常。',
+        message: t('cloudBackup.msg.uploadMalformed'),
         cause: error,
       });
     }
@@ -617,7 +618,7 @@ export class DropboxApiClient {
     const rawText = await response.text();
     if (!response.ok) {
       const parsedError = parseDropboxErrorBody(rawText);
-      throw this.buildApiError(response.status, parsedError, '下载云端备份失败');
+      throw this.buildApiError(response.status, parsedError, t('cloudBackup.msg.downloadFailed'));
     }
 
     const resultHeader = response.headers.get('Dropbox-API-Result');
@@ -625,7 +626,7 @@ export class DropboxApiClient {
       throw new CloudBackupError({
         category: 'VALIDATION_ERROR',
         httpStatus: response.status,
-        message: '云端备份下载响应缺少元数据信息。',
+        message: t('cloudBackup.msg.downloadNoMeta'),
       });
     }
 
@@ -636,7 +637,7 @@ export class DropboxApiClient {
       throw new CloudBackupError({
         category: 'VALIDATION_ERROR',
         httpStatus: response.status,
-        message: '解析云端备份文件元数据失败。',
+        message: t('cloudBackup.msg.metaParseFailed'),
         cause: error,
       });
     }
@@ -654,14 +655,14 @@ export class DropboxApiClient {
     if (!session) {
       throw new CloudBackupError({
         category: 'TOKEN_REVOKED',
-        message: '当前尚未连接 Dropbox，请先完成授权。',
+        message: t('cloudBackup.msg.notConnectedAuthorize'),
       });
     }
 
     if (guard?.expectedSessionId !== undefined && session.sessionId !== guard.expectedSessionId) {
       throw new CloudBackupError({
         category: 'SESSION_CHANGED',
-        message: 'Dropbox 连接会话已变更，已中止旧请求。',
+        message: t('cloudBackup.msg.sessionChangedReq'),
       });
     }
 
@@ -692,7 +693,7 @@ export class DropboxApiClient {
         if (!current || current.sessionId !== guard.expectedSessionId) {
           throw new CloudBackupError({
             category: 'SESSION_CHANGED',
-            message: 'Dropbox 连接会话已变更，已中止旧请求。',
+            message: t('cloudBackup.msg.sessionChangedReq'),
           });
         }
       }
@@ -731,7 +732,7 @@ export class DropboxApiClient {
           httpStatus: 429,
           retryAfterSeconds,
           dropboxErrorSummary: parsedError.errorSummary,
-          message: 'Dropbox 暂时限制了请求频率，已保留本地修改，请稍后重试。',
+          message: t('cloudBackup.msg.rateLimitedKept'),
         });
       }
 
@@ -746,13 +747,13 @@ export class DropboxApiClient {
       if (isNetworkFailure(error)) {
         throw new CloudBackupError({
           category: 'NETWORK_ERROR',
-          message: '网络连接异常，云端备份暂未完成；本地笔记已正常保存，网络恢复后可重试。',
+          message: t('cloudBackup.msg.networkDown'),
           cause: error,
         });
       }
       throw new CloudBackupError({
         category: 'NETWORK_ERROR',
-        message: '连接 Dropbox 服务时发生网络异常，本地笔记不受影响。',
+        message: t('cloudBackup.msg.networkError'),
         cause: error,
       });
     }
@@ -770,7 +771,7 @@ export class DropboxApiClient {
         category: summary?.includes('expired_access_token') ? 'TOKEN_EXPIRED' : 'TOKEN_REVOKED',
         httpStatus: status,
         dropboxErrorSummary: summary,
-        message: 'Dropbox 授权已失效或被撤销，请前往设置重新连接。',
+        message: t('cloudBackup.msg.authRevokedSettings'),
       });
     }
 
@@ -780,7 +781,7 @@ export class DropboxApiClient {
           category: 'NOT_FOUND',
           httpStatus: status,
           dropboxErrorSummary: summary,
-          message: '未在 Dropbox 应用目录中找到云端备份文件。',
+          message: t('cloudBackup.msg.remoteNotFound'),
         });
       }
       if (summary?.includes('conflict') || parsed.reasonTag === 'conflict') {
@@ -788,8 +789,7 @@ export class DropboxApiClient {
           category: 'CONFLICT',
           httpStatus: status,
           dropboxErrorSummary: summary,
-          message:
-            '检测到云端备份文件已被其他设备或外部操作更新，为防止覆盖已停止本次写入并保留本地与云端完整数据。',
+          message: t('cloudBackup.msg.conflictDetected'),
         });
       }
     }
@@ -800,7 +800,7 @@ export class DropboxApiClient {
         httpStatus: status,
         retryAfterSeconds: parsed.retryAfterSeconds,
         dropboxErrorSummary: summary,
-        message: 'Dropbox 暂时限制了请求频率，请稍后重试。',
+        message: t('cloudBackup.msg.rateLimited'),
       });
     }
 
@@ -809,7 +809,7 @@ export class DropboxApiClient {
         category: 'SERVER_ERROR',
         httpStatus: status,
         dropboxErrorSummary: summary,
-        message: 'Dropbox 服务暂时不可用，本地笔记已正常保存，请稍后重试。',
+        message: t('cloudBackup.msg.serverDown'),
       });
     }
 
@@ -817,7 +817,7 @@ export class DropboxApiClient {
       category: 'API_ERROR',
       httpStatus: status,
       dropboxErrorSummary: summary,
-      message: `${actionLabel}，请稍后重试。`,
+      message: t('cloudBackup.msg.apiErrorRetry', [actionLabel]),
     });
   }
 }

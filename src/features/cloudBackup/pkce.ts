@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import {
   CloudBackupError,
   DROPBOX_MINIMAL_SCOPES,
@@ -55,7 +56,7 @@ export function buildDropboxAuthorizeUrl(params: BuildDropboxAuthorizeUrlParams)
   if (!appKey) {
     throw new CloudBackupError({
       category: 'CONFIG_INVALID',
-      message: '当前构建未配置 Dropbox 应用标识（App Key），暂无法发起授权。',
+      message: t('cloudBackup.msg.appKeyMissing'),
     });
   }
 
@@ -91,7 +92,7 @@ export function parseOAuthCallbackUrl(
   } catch (error: unknown) {
     throw new CloudBackupError({
       category: 'API_ERROR',
-      message: 'OAuth 回调地址格式无效。',
+      message: t('cloudBackup.msg.callbackInvalid'),
       cause: error,
     });
   }
@@ -101,13 +102,13 @@ export function parseOAuthCallbackUrl(
     if (errorCode === 'access_denied') {
       throw new CloudBackupError({
         category: 'AUTH_DENIED',
-        message: '你已取消或拒绝了 Dropbox 授权请求。',
+        message: t('cloudBackup.msg.userDenied'),
         dropboxErrorSummary: errorCode,
       });
     }
     throw new CloudBackupError({
       category: 'API_ERROR',
-      message: `Dropbox 授权返回异常：${redactSensitiveText(errorCode)}`,
+      message: t('cloudBackup.msg.authReturnedError', [redactSensitiveText(errorCode)]),
       dropboxErrorSummary: redactSensitiveText(errorCode),
     });
   }
@@ -116,7 +117,7 @@ export function parseOAuthCallbackUrl(
   if (!returnedState || returnedState !== expectedState) {
     throw new CloudBackupError({
       category: 'AUTH_STATE_MISMATCH',
-      message: 'OAuth 安全校验（State）未通过，已中止授权连接。',
+      message: t('cloudBackup.msg.stateMismatch'),
     });
   }
 
@@ -124,7 +125,7 @@ export function parseOAuthCallbackUrl(
   if (!code || code.trim().length === 0) {
     throw new CloudBackupError({
       category: 'API_ERROR',
-      message: 'Dropbox 授权回调缺少授权码，请重试连接。',
+      message: t('cloudBackup.msg.codeMissing'),
     });
   }
 

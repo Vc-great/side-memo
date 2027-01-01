@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import { chromeLocalStorageClient } from '@/repositories/storageClient';
 import {
   buildFolderStorageKey,
@@ -83,7 +84,7 @@ export function createNoteRepository(
     }
     const active = await isActiveFolder(folderId);
     if (!active) {
-      throw new Error(`目标文件夹不存在或已删除：${folderId}`);
+      throw new Error(t('tree.errors.targetFolderNotFoundOrDeleted', [folderId]));
     }
   }
 
@@ -169,7 +170,7 @@ export function createNoteRepository(
     async updateContent(id: string, patch: UpdateNoteContentPatch): Promise<Note> {
       const existing = await this.getById(id);
       if (existing === null || existing.deletedAt !== null) {
-        throw new Error(`笔记不存在或已删除：${id}`);
+        throw new Error(t('sidepanel.errors.noteNotFoundOrDeleted', [id]));
       }
 
       if (
@@ -177,7 +178,10 @@ export function createNoteRepository(
         existing.revision < patch.expectedMinRevision
       ) {
         throw new Error(
-          `笔记版本低于预期（当前 revision=${existing.revision}，预期 >= ${patch.expectedMinRevision}）`,
+          t('sidepanel.errors.noteRevisionStale', [
+            String(existing.revision),
+            String(patch.expectedMinRevision),
+          ]),
         );
       }
 
@@ -200,7 +204,7 @@ export function createNoteRepository(
     async moveToFolder(id: string, folderId: string | null): Promise<Note> {
       const existing = await this.getById(id);
       if (existing === null || existing.deletedAt !== null) {
-        throw new Error(`笔记不存在或已删除：${id}`);
+        throw new Error(t('sidepanel.errors.noteNotFoundOrDeleted', [id]));
       }
 
       await assertActiveFolderIfProvided(folderId);
@@ -219,7 +223,7 @@ export function createNoteRepository(
     async setPinned(id: string, pinned: boolean): Promise<Note> {
       const existing = await this.getById(id);
       if (existing === null || existing.deletedAt !== null) {
-        throw new Error(`笔记不存在或已删除：${id}`);
+        throw new Error(t('sidepanel.errors.noteNotFoundOrDeleted', [id]));
       }
 
       const updated: Note = NoteSchema.parse({
@@ -236,7 +240,7 @@ export function createNoteRepository(
     async softDelete(id: string): Promise<Note> {
       const existing = await this.getById(id);
       if (existing === null) {
-        throw new Error(`笔记不存在：${id}`);
+        throw new Error(t('sidepanel.errors.noteNotFound', [id]));
       }
       if (existing.deletedAt !== null) {
         return existing;
@@ -257,7 +261,7 @@ export function createNoteRepository(
     async restore(id: string): Promise<Note> {
       const existing = await this.getById(id);
       if (existing === null) {
-        throw new Error(`笔记不存在：${id}`);
+        throw new Error(t('sidepanel.errors.noteNotFound', [id]));
       }
       if (existing.deletedAt === null) {
         return existing;

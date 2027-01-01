@@ -1,5 +1,6 @@
 import { Alert, Input, Modal, Radio, Select } from 'antd';
 import { useState } from 'react';
+import { formatNumber, t } from '@/i18n';
 import type { FolderDeleteNoteAction } from '@/repositories/folderRepository';
 import type { Folder, Note } from '@/schemas/notes';
 import styles from './TreeModals.module.css';
@@ -26,11 +27,11 @@ export function FolderNameModal({
   const handleConfirm = async () => {
     const trimmed = name.trim();
     if (trimmed.length === 0) {
-      setError('文件夹名称不能为空');
+      setError(t('tree.modal.folder.emptyError'));
       return;
     }
     if (trimmed.length > 100) {
-      setError('文件夹名称不能超过 100 个字符');
+      setError(t('tree.modal.folder.tooLongError'));
       return;
     }
 
@@ -39,7 +40,7 @@ export function FolderNameModal({
     try {
       await onSubmit(trimmed);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : '操作失败，请重试');
+      setError(err instanceof Error ? err.message : t('tree.modal.folder.failed'));
       setSubmitting(false);
     }
   };
@@ -47,9 +48,11 @@ export function FolderNameModal({
   return (
     <Modal
       open
-      title={mode === 'create' ? '新建文件夹' : '重命名文件夹'}
-      okText="确定"
-      cancelText="取消"
+      title={
+        mode === 'create' ? t('tree.modal.folder.createTitle') : t('tree.modal.folder.renameTitle')
+      }
+      okText={t('tree.modal.ok')}
+      cancelText={t('tree.cancel')}
       confirmLoading={submitting}
       onCancel={onCancel}
       onOk={() => void handleConfirm()}
@@ -59,7 +62,7 @@ export function FolderNameModal({
           autoFocus
           value={name}
           maxLength={100}
-          placeholder="请输入文件夹名称"
+          placeholder={t('tree.modal.folder.placeholder')}
           data-testid="folder-name-input"
           onChange={(event) => {
             setName(event.target.value);
@@ -69,7 +72,7 @@ export function FolderNameModal({
           }}
           onPressEnter={() => void handleConfirm()}
         />
-        <p className={styles.helperText}>文件夹仅支持一级目录结构，最多 100 个字符。</p>
+        <p className={styles.helperText}>{t('tree.modal.folder.helper')}</p>
         {error && (
           <p className={styles.errorText} role="alert" data-testid="folder-name-error">
             {error}
@@ -94,7 +97,7 @@ export function RenameNoteModal({ initialTitle, onCancel, onSubmit }: RenameNote
 
   const handleConfirm = async () => {
     if (title.length > 200) {
-      setError('笔记标题不能超过 200 个字符');
+      setError(t('tree.modal.rename.tooLongError'));
       return;
     }
 
@@ -103,7 +106,7 @@ export function RenameNoteModal({ initialTitle, onCancel, onSubmit }: RenameNote
     try {
       await onSubmit(title);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : '重命名失败，请重试');
+      setError(err instanceof Error ? err.message : t('tree.modal.rename.failed'));
       setSubmitting(false);
     }
   };
@@ -111,9 +114,9 @@ export function RenameNoteModal({ initialTitle, onCancel, onSubmit }: RenameNote
   return (
     <Modal
       open
-      title="重命名笔记"
-      okText="确定"
-      cancelText="取消"
+      title={t('tree.modal.rename.title')}
+      okText={t('tree.modal.ok')}
+      cancelText={t('tree.cancel')}
       confirmLoading={submitting}
       onCancel={onCancel}
       onOk={() => void handleConfirm()}
@@ -123,7 +126,7 @@ export function RenameNoteModal({ initialTitle, onCancel, onSubmit }: RenameNote
           autoFocus
           value={title}
           maxLength={200}
-          placeholder="无标题笔记"
+          placeholder={t('tree.untitledNote')}
           data-testid="rename-note-input"
           onChange={(event) => {
             setTitle(event.target.value);
@@ -133,7 +136,9 @@ export function RenameNoteModal({ initialTitle, onCancel, onSubmit }: RenameNote
           }}
           onPressEnter={() => void handleConfirm()}
         />
-        <p className={styles.helperText}>留空将显示为「无标题笔记」，最多 200 个字符。</p>
+        <p className={styles.helperText}>
+          {t('tree.modal.rename.helper', [t('tree.untitledNote')])}
+        </p>
         {error && (
           <p className={styles.errorText} role="alert">
             {error}
@@ -157,7 +162,7 @@ export function MoveNoteModal({ note, folders, onCancel, onSubmit }: MoveNoteMod
   const [submitting, setSubmitting] = useState(false);
 
   const options = [
-    { value: ROOT_SELECT_VALUE, label: '根目录' },
+    { value: ROOT_SELECT_VALUE, label: t('tree.rootFolder') },
     ...folders.map((folder) => ({
       value: folder.id,
       label: folder.name,
@@ -171,7 +176,7 @@ export function MoveNoteModal({ note, folders, onCancel, onSubmit }: MoveNoteMod
     try {
       await onSubmit(targetFolderId);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : '移动笔记失败，请重试');
+      setError(err instanceof Error ? err.message : t('tree.modal.move.failed'));
       setSubmitting(false);
     }
   };
@@ -179,16 +184,16 @@ export function MoveNoteModal({ note, folders, onCancel, onSubmit }: MoveNoteMod
   return (
     <Modal
       open
-      title="移动笔记到目录"
-      okText="移动"
-      cancelText="取消"
+      title={t('tree.modal.move.title')}
+      okText={t('tree.modal.move.ok')}
+      cancelText={t('tree.cancel')}
       confirmLoading={submitting}
       onCancel={onCancel}
       onOk={() => void handleConfirm()}
     >
       <div className={styles.fieldGroup}>
         <p className={styles.helperText}>
-          选择「{note.title.trim() || '无标题笔记'}」的新位置（移动后保留原有笔记 ID）：
+          {t('tree.modal.move.desc', [note.title.trim() || t('tree.untitledNote')])}
         </p>
         <Select
           value={selectedValue}
@@ -230,7 +235,7 @@ export function DeleteFolderModal({
     try {
       await onConfirm(childNoteCount > 0 ? noteAction : 'move-to-root');
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : '删除目录失败，请重试');
+      setError(err instanceof Error ? err.message : t('tree.modal.deleteFolder.failed'));
       setSubmitting(false);
     }
   };
@@ -238,9 +243,9 @@ export function DeleteFolderModal({
   return (
     <Modal
       open
-      title="删除目录"
-      okText="删除目录"
-      cancelText="取消"
+      title={t('tree.modal.deleteFolder.title')}
+      okText={t('tree.modal.deleteFolder.ok')}
+      cancelText={t('tree.cancel')}
       okButtonProps={{ danger: true }}
       confirmLoading={submitting}
       onCancel={onCancel}
@@ -252,7 +257,12 @@ export function DeleteFolderModal({
             <Alert
               type="warning"
               showIcon
-              title={`目录「${folder.name}」内包含 ${childNoteCount} 篇笔记，请选择这些笔记的处理方式：`}
+              title={t(
+                childNoteCount === 1
+                  ? 'tree.modal.deleteFolder.withNotesOne'
+                  : 'tree.modal.deleteFolder.withNotesOther',
+                [folder.name, formatNumber(childNoteCount)],
+              )}
             />
             <Radio.Group
               value={noteAction}
@@ -261,15 +271,15 @@ export function DeleteFolderModal({
               data-testid="delete-folder-action-group"
             >
               <Radio value="move-to-root" className={styles.radioOption}>
-                将目录内笔记移动到根目录（默认，推荐）
+                {t('tree.modal.deleteFolder.toRoot')}
               </Radio>
               <Radio value="move-to-trash" className={styles.radioOption}>
-                连同目录内笔记一并移入回收站
+                {t('tree.modal.deleteFolder.toTrash')}
               </Radio>
             </Radio.Group>
           </>
         ) : (
-          <p className={styles.helperText}>确定删除空目录「{folder.name}」吗？</p>
+          <p className={styles.helperText}>{t('tree.modal.deleteFolder.empty', [folder.name])}</p>
         )}
         {error && (
           <p className={styles.errorText} role="alert">

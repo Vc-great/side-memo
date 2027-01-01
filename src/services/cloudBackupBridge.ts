@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import { browser } from 'wxt/browser';
 import { DROPBOX_STATE_KEY } from '@/repositories/cloudBackupKeys';
 import {
@@ -233,7 +234,7 @@ export async function requestAllSidePanelsDraftFlush(options?: {
       if (!settled) {
         finish({
           ok: false,
-          error: '等待侧边栏保存未完成草稿超时，请先确认侧边栏中的笔记已保存后再试。',
+          error: t('cloudBackup.msg.draftFlushTimeout'),
         });
       }
     }, discoveryWindowMs + responseTimeoutMs);

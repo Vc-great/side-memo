@@ -32,12 +32,12 @@ SideMemo 采用单仓库、按职责分层的 WXT + React + TypeScript 架构，
 - **UI、语言与响应式基础规范**：
   - 使用 Ant Design v6 默认主题算法（`theme.defaultAlgorithm`，不默认启用过度紧凑的 `compactAlgorithm`），统一配置于 `src/styles/theme.ts`，同时作用于 Side Panel 与 Options。
   - **统一字号与控件尺寸**：UI 正文字体默认 `14px`、编辑器正文字体 `15–16px`（当前通过 `--crepe-base-font-size: 15px` 与行高 `1.7` 控制阅读写作舒适度）、辅助文字默认 `13px`、卡片标题 `15–16px`、页面标题 `18px`，按钮与输入框默认高度 `32px`。Theme Token 与 CSS Variables / CSS Modules 保持同步，避免在局部样式中重复设置过小字号。
-  - **默认简体中文界面**：所有用户可见界面默认使用简体中文，入口 HTML 声明 `lang="zh-CN"`，`ConfigProvider` 配置 `antd/locale/zh_CN`，编辑器悬浮工具栏与代码块提示统一提供中文本地化词条（`ZH_CN_CREPE_LOCALE`）；保留 `SideMemo` 品牌名称及必要的英文技术标识（如 `Manifest V3`、`Service Worker`、`Markdown`、`JSON`、`sidePanel`、`storage` 等）。当前阶段不引入国际化框架与多语言切换设置。
+  - **默认跟随浏览器语言的双语界面**：界面支持简体中文（`zh_CN`）与英文（`en`），默认跟随浏览器 UI 语言，未支持语言（含繁体中文）回退英文（`default_locale: "en"`）；当前阶段暂不做应用内手动切换语言设置，不引入第三语言。使用 `@wxt-dev/i18n`，词条位于 `src/locales/`，共享工具位于 `src/i18n/`；入口通过 `applyDocumentLocale` 设置 `<html lang>`（`zh-CN` / `en`）与标题，`ConfigProvider` 通过 `getAntdLocale()` 选择 `antd/locale/zh_CN` 或 `antd/locale/en_US`，编辑器悬浮工具栏与代码块提示需提供对应语言词条；错误码/分类字段保持稳定，展示文案由 UI 层本地化；保留 `SideMemo` 品牌名称及必要的英文技术标识（如 `Manifest V3`、`Service Worker`、`Markdown`、`JSON`、`sidePanel`、`storage` 等）。详见 `docs/design/phase-2c-i18n-architecture.md`。
   - **高频操作一级入口、图标化工具栏与 Tooltip 规范**：
     - Side Panel 高频工具栏与行级快捷操作（设置、返回、更多、新建笔记、新建目录、回收站、目录快捷新建、笔记一键复制）采用无文字图标按钮，统一配备 Ant Design `Tooltip`、`aria-label` 与明确的 `:focus-visible` 键盘焦点反馈。
     - 图标视觉尺寸统一控制在 `16–18px`，交互点击热区保持 `28–32px`（顶栏与工具栏图标 `32×32px`，紧凑文件树行内图标 `28×28px`）。
     - 主要高频操作必须一级直接可见（目录行右侧直接提供快捷新建笔记图标、笔记行/搜索结果右侧及编辑器顶部直接提供一键复制图标，且树/搜索复制不切换当前编辑笔记），低频操作（重命名、移动、置顶、源码切换、导出、删除）收口至“更多”菜单。
-    - 文件夹与根目录笔记以统一紧凑文件树组织，不堆砌大面积文字工具按钮与冗余分组标题；删除确认、覆盖导入确认、异常重试等关键风险或恢复动作必须保留明确中文文字按钮。
+    - 文件夹与根目录笔记以统一紧凑文件树组织，不堆砌大面积文字工具按钮与冗余分组标题；删除确认、覆盖导入确认、异常重试等关键风险或恢复动作必须保留明确本地化文字按钮。
   - **响应式布局与 CSS 断点切换**：使用原生 CSS Grid、Flexbox 与 Media Queries 实现实时宽度适配，不引入额外响应式框架。断点为 `320–479px`（窄屏）、`480–767px`（常规）、`768px` 及以上（宽屏）。窄屏/常规编辑态（`< 768px`）将返回、目录信息、复制与更多操作合并至单行紧凑导航栏（隐藏外层顶栏），避免双层顶栏挤占写作空间；Side Panel 主内容区域不设 `max-width: 720px` 限制，宽屏下自动扩展为左右双栏工作区；Options 独立页面保留合理内容最大宽度（`840px`）。**严禁因视口跨越 `768px` 断点而条件卸载并重建编辑器子树**——文件树与编辑器必须保持稳定 DOM 挂载结构，仅通过 CSS 媒体查询与状态属性（如 `data-mobile-pane`）控制显隐与分栏排布，确保拖拽调整侧边栏宽度时编辑器实例不重建、草稿不丢失。
   - 局部样式一律使用 CSS Modules，不引入全局样式污染，确保任意 320px–1600px 宽度下不出现横向溢出。
 - **格式化与静态检查**：提交前必须确保 `pnpm lint`、`pnpm format:check`、`pnpm typecheck` 全部通过。

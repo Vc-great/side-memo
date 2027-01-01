@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import type { Note } from '@/schemas/notes';
 
 export type SaveStatus = 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
@@ -54,11 +55,11 @@ function formatSaveError(error: unknown): string {
   const detail =
     error instanceof Error && error.message.trim().length > 0
       ? error.message.trim()
-      : '本地存储写入失败';
-  if (detail.startsWith('保存失败')) {
+      : t('sidepanel.save.storageWriteFailed');
+  if (detail.startsWith(t('sidepanel.save.failedPrefix'))) {
     return detail;
   }
-  return `保存失败：${detail}`;
+  return t('sidepanel.save.failedWithDetail', [detail]);
 }
 
 export function createAutosaveCoordinator(

@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import {
   DropboxApiClient,
   type DropboxUploadWriteMode,
@@ -37,6 +38,7 @@ import {
   CLOUD_BACKUP_FILE_PATH,
   CloudBackupError,
   createDefaultCloudBackupState,
+  getCloudIssueMessage,
   type CloudBackupIssue,
   type CloudBackupIssueKind,
   type CloudBackupState,
@@ -305,8 +307,7 @@ export class CloudBackupCoordinator {
     if (!appConfig.configured) {
       throw new CloudBackupError({
         category: 'CONFIG_INVALID',
-        message:
-          '当前构建尚未配置 Dropbox 应用标识（WXT_DROPBOX_APP_KEY），请参考配置说明完成构建配置后再连接。',
+        message: t('cloudBackup.msg.configMissing'),
       });
     }
 
@@ -314,7 +315,7 @@ export class CloudBackupCoordinator {
     if (!permissionGranted) {
       throw new CloudBackupError({
         category: 'PERMISSION_DENIED',
-        message: '未授予浏览器授权窗口（identity）权限，已取消连接 Dropbox。',
+        message: t('cloudBackup.msg.identityDenied'),
       });
     }
 
@@ -385,8 +386,7 @@ export class CloudBackupCoordinator {
           knownRemoteExisted: true,
           issue: {
             kind: 'missing_remote',
-            message:
-              '检测到 Dropbox 应用目录中的既有备份文件已不存在。为避免误操作已暂停自动备份，你可以确认后重新创建云端备份。',
+            message: t('cloudBackup.msg.remoteGonePaused'),
             occurredAt: now,
             retryCount: 0,
           },
@@ -428,7 +428,7 @@ export class CloudBackupCoordinator {
       if (!uploaded.data.rev || uploaded.data.size <= 0) {
         throw new CloudBackupError({
           category: 'VALIDATION_ERROR',
-          message: '云端首次备份写入结果校验异常，请稍后重试。',
+          message: t('cloudBackup.msg.firstWriteVerify'),
         });
       }
 
@@ -524,8 +524,7 @@ export class CloudBackupCoordinator {
         issue: isOtherDevice
           ? {
               kind: 'foreign_device',
-              message:
-                '检测到 Dropbox 中已有另一台设备创建的备份。当前仅可读取和恢复，不会自动覆盖；确认原设备已停止写入后可接管为备份主设备。',
+              message: t('cloudBackup.msg.foreignDevice'),
               occurredAt: now,
               retryCount: 0,
               remoteSummary: parsed.summary,
@@ -541,7 +540,7 @@ export class CloudBackupCoordinator {
         isOtherDevice,
       };
     } catch (error: unknown) {
-      const cloudErr = toCloudBackupError(error, '云端备份文件校验失败');
+      const cloudErr = toCloudBackupError(error, t('cloudBackup.msg.remoteValidateFailed'));
       if (cloudErr.category === 'SESSION_CHANGED') {
         throw cloudErr;
       }
@@ -686,7 +685,7 @@ export class CloudBackupCoordinator {
         executionStatus: 'idle',
         issue: {
           kind: 'reauth_required',
-          message: 'Dropbox 授权凭证缺失或已失效，请前往设置重新连接。',
+          message: t('cloudBackup.msg.credentialMissing'),
           occurredAt: now,
           retryCount: 0,
         },
@@ -826,9 +825,7 @@ export class CloudBackupCoordinator {
     if (!flushOutcome.ok) {
       throw new CloudBackupError({
         category: 'DRAFT_FLUSH_FAILED',
-        message:
-          flushOutcome.error ||
-          '侧边栏存在未保存成功的笔记草稿，请先在侧边栏重试保存后再执行立即备份。',
+        message: flushOutcome.error || t('cloudBackup.msg.draftBlockBackup'),
       });
     }
 
@@ -875,7 +872,7 @@ export class CloudBackupCoordinator {
           if (params.trigger === 'manual') {
             throw new CloudBackupError({
               category: 'LOCK_BUSY',
-              message: '当前正在执行数据导入或恢复，请等待完成后再执行立即备份。',
+              message: t('cloudBackup.msg.importInProgress'),
             });
           }
           return {
@@ -902,7 +899,7 @@ export class CloudBackupCoordinator {
               executionStatus: 'idle',
               issue: {
                 kind: 'reauth_required',
-                message: 'Dropbox 授权已失效，请前往设置重新连接。',
+                message: t('cloudBackup.msg.reauthGoSettings'),
                 occurredAt: now,
                 retryCount: 0,
               },
@@ -911,7 +908,7 @@ export class CloudBackupCoordinator {
             if (params.trigger === 'manual') {
               throw new CloudBackupError({
                 category: 'TOKEN_REVOKED',
-                message: 'Dropbox 授权已失效，请先重新连接 Dropbox。',
+                message: t('cloudBackup.msg.reauthFirst'),
               });
             }
             return { executed: false, skippedReason: 'disconnected', state: reauthState };
@@ -920,7 +917,7 @@ export class CloudBackupCoordinator {
           if (params.trigger === 'manual') {
             throw new CloudBackupError({
               category: 'TOKEN_REVOKED',
-              message: '当前尚未连接 Dropbox，请先连接后再备份。',
+              message: t('cloudBackup.msg.notConnectedBackup'),
             });
           }
           return { executed: false, skippedReason: 'disconnected', state };
@@ -941,7 +938,9 @@ export class CloudBackupCoordinator {
                     : state.issue?.kind === 'missing_remote'
                       ? 'NOT_FOUND'
                       : 'VALIDATION_ERROR',
-              message: state.issue?.message ?? '当前云端备份存在待处理异常，请先处理后再执行备份。',
+              message: state.issue
+                ? getCloudIssueMessage(state.issue.kind)
+                : t('cloudBackup.msg.pendingIssue'),
             });
           }
           return { executed: false, skippedReason: 'blocking_issue', state };
@@ -956,8 +955,7 @@ export class CloudBackupCoordinator {
             autoBackupPauseReason: 'foreign_device',
             issue: {
               kind: 'foreign_device',
-              message:
-                '当前云端备份归属于另一台设备，未获确认前禁止自动写入。你可以恢复备份或显式接管为备份主设备。',
+              message: t('cloudBackup.msg.foreignWriteBlocked'),
               occurredAt: now,
               retryCount: 0,
             },
@@ -966,7 +964,9 @@ export class CloudBackupCoordinator {
           if (params.trigger === 'manual') {
             throw new CloudBackupError({
               category: 'FOREIGN_DEVICE',
-              message: foreignState.issue?.message ?? '当前云端备份归属于另一台设备。',
+              message: foreignState.issue
+                ? getCloudIssueMessage(foreignState.issue.kind)
+                : t('cloudBackup.msg.foreignShort'),
             });
           }
           return { executed: false, skippedReason: 'blocking_issue', state: foreignState };
@@ -1015,12 +1015,12 @@ export class CloudBackupCoordinator {
             if (check.exists) {
               throw new CloudBackupError({
                 category: 'CONFLICT',
-                message: '云端已存在未知版本的备份文件，为防止覆盖已停止写入，请先检查或恢复。',
+                message: t('cloudBackup.msg.unknownRemoteVersion'),
               });
             }
             throw new CloudBackupError({
               category: 'NOT_FOUND',
-              message: '未在 Dropbox 应用目录中找到既有备份文件，请确认后再重新创建云端备份。',
+              message: t('cloudBackup.msg.remoteMissingRecreate'),
             });
           }
 
@@ -1036,7 +1036,7 @@ export class CloudBackupCoordinator {
           if (!uploadResult.data.rev || uploadResult.data.size <= 0) {
             throw new CloudBackupError({
               category: 'VALIDATION_ERROR',
-              message: '云端写入返回的文件元数据不完整，请稍后重试。',
+              message: t('cloudBackup.msg.writeMetaIncomplete'),
             });
           }
 
@@ -1094,7 +1094,7 @@ export class CloudBackupCoordinator {
             metadata: uploadResult.data,
           };
         } catch (error: unknown) {
-          const cloudErr = toCloudBackupError(error, '云端备份失败');
+          const cloudErr = toCloudBackupError(error, t('cloudBackup.msg.backupFailed'));
 
           if (cloudErr.category === 'SESSION_CHANGED') {
             return {
@@ -1145,7 +1145,7 @@ export class CloudBackupCoordinator {
     if (!session) {
       throw new CloudBackupError({
         category: 'TOKEN_REVOKED',
-        message: '当前尚未连接 Dropbox 或授权已失效，请重新连接。',
+        message: t('cloudBackup.msg.notConnectedOrExpired'),
       });
     }
 
@@ -1164,7 +1164,7 @@ export class CloudBackupCoordinator {
         isOtherDevice: preview.envelope.sourceDeviceId !== localDeviceId,
       };
     } catch (error: unknown) {
-      const cloudErr = toCloudBackupError(error, '获取云端备份失败');
+      const cloudErr = toCloudBackupError(error, t('cloudBackup.msg.fetchFailed'));
       if (
         cloudErr.category === 'TOKEN_REVOKED' ||
         cloudErr.category === 'TOKEN_EXPIRED' ||
@@ -1257,8 +1257,7 @@ export class CloudBackupCoordinator {
       issue: isOtherDevice
         ? {
             kind: 'foreign_device',
-            message:
-              '已从其他设备的云端备份恢复到本地。自动备份当前保持暂停；若原设备已停止使用，可将当前设备设为备份主设备。',
+            message: t('cloudBackup.msg.restoredForeignPaused'),
             occurredAt: now,
             retryCount: 0,
             remoteSummary: params.preview.summary,
@@ -1288,9 +1287,7 @@ export class CloudBackupCoordinator {
     if (!flushOutcome.ok) {
       throw new CloudBackupError({
         category: 'DRAFT_FLUSH_FAILED',
-        message:
-          flushOutcome.error ||
-          '侧边栏存在未保存成功的笔记草稿，请先在侧边栏重试保存后再执行接管写入。',
+        message: flushOutcome.error || t('cloudBackup.msg.draftBlockTakeover'),
       });
     }
 
@@ -1305,7 +1302,7 @@ export class CloudBackupCoordinator {
         if (!session || state.connectionStatus !== 'connected') {
           throw new CloudBackupError({
             category: 'TOKEN_REVOKED',
-            message: '当前尚未连接 Dropbox 或授权已失效，请重新连接。',
+            message: t('cloudBackup.msg.notConnectedOrExpired'),
           });
         }
 
@@ -1314,7 +1311,7 @@ export class CloudBackupCoordinator {
         if (!latestMeta.exists || !latestMeta.metadata) {
           const err = new CloudBackupError({
             category: 'NOT_FOUND',
-            message: '云端备份文件已被移除，请重新检查后再创建备份。',
+            message: t('cloudBackup.msg.remoteRemoved'),
           });
           await this.persistBackupErrorState(err);
           throw err;
@@ -1323,7 +1320,7 @@ export class CloudBackupCoordinator {
         if (latestMeta.metadata.rev !== params.expectedRev) {
           const err = new CloudBackupError({
             category: 'CONFLICT',
-            message: '在确认接管期间云端备份又发生了更新，已中止写入，请重新查看最新云端备份。',
+            message: t('cloudBackup.msg.remoteChangedDuringTakeover'),
           });
           await this.persistBackupErrorState(err);
           throw err;
@@ -1392,7 +1389,7 @@ export class CloudBackupCoordinator {
             metadata: uploaded.data,
           };
         } catch (error: unknown) {
-          const cloudErr = toCloudBackupError(error, '接管并更新云端备份失败');
+          const cloudErr = toCloudBackupError(error, t('cloudBackup.msg.takeoverFailed'));
           if (cloudErr.category !== 'SESSION_CHANGED') {
             await this.persistBackupErrorState(cloudErr);
           }
@@ -1413,9 +1410,7 @@ export class CloudBackupCoordinator {
     if (!flushOutcome.ok) {
       throw new CloudBackupError({
         category: 'DRAFT_FLUSH_FAILED',
-        message:
-          flushOutcome.error ||
-          '侧边栏存在未保存成功的笔记草稿，请先在侧边栏重试保存后再创建云端备份。',
+        message: flushOutcome.error || t('cloudBackup.msg.draftBlockCreate'),
       });
     }
 
@@ -1430,7 +1425,7 @@ export class CloudBackupCoordinator {
         if (!session || state.connectionStatus !== 'connected') {
           throw new CloudBackupError({
             category: 'TOKEN_REVOKED',
-            message: '当前尚未连接 Dropbox 或授权已失效，请重新连接。',
+            message: t('cloudBackup.msg.notConnectedOrExpired'),
           });
         }
 
@@ -1439,7 +1434,7 @@ export class CloudBackupCoordinator {
         if (lookup.exists) {
           const err = new CloudBackupError({
             category: 'CONFLICT',
-            message: '检测到云端备份文件已重新出现，已停止覆盖，请先查看云端备份。',
+            message: t('cloudBackup.msg.remoteReappeared'),
           });
           await this.persistBackupErrorState(err);
           throw err;
@@ -1507,7 +1502,7 @@ export class CloudBackupCoordinator {
             metadata: uploaded.data,
           };
         } catch (error: unknown) {
-          const cloudErr = toCloudBackupError(error, '创建云端备份失败');
+          const cloudErr = toCloudBackupError(error, t('cloudBackup.msg.createFailed'));
           if (cloudErr.category !== 'SESSION_CHANGED') {
             await this.persistBackupErrorState(cloudErr);
           }
@@ -1525,7 +1520,7 @@ export class CloudBackupCoordinator {
     if (current.connectionStatus !== 'connected') {
       throw new CloudBackupError({
         category: 'TOKEN_REVOKED',
-        message: '请先连接 Dropbox 后再调整自动备份开关。',
+        message: t('cloudBackup.msg.connectBeforeToggle'),
       });
     }
 
@@ -1547,7 +1542,9 @@ export class CloudBackupCoordinator {
             : current.issue?.kind === 'foreign_device'
               ? 'FOREIGN_DEVICE'
               : 'VALIDATION_ERROR',
-        message: current.issue?.message ?? '请先处理当前的备份冲突或设备归属问题后再开启自动备份。',
+        message: current.issue
+          ? getCloudIssueMessage(current.issue.kind)
+          : t('cloudBackup.msg.resolveBeforeAuto'),
       });
     }
 
@@ -1604,8 +1601,7 @@ export class CloudBackupCoordinator {
           await this.apiClient.revokeAccessToken(existingSession.accessToken);
         } catch {
           remoteRevoked = false;
-          warning =
-            '本机授权凭据与备份连接已清理，但未能通知 Dropbox 远端撤销该授权（可能因网络或凭证已过期）。你也可以随时在 Dropbox「已连接应用」页面手动撤销 SideMemo 授权。';
+          warning = t('cloudBackup.msg.disconnectRemoteRevokeFailed');
         }
       }
 
@@ -1632,7 +1628,7 @@ export class CloudBackupCoordinator {
       try {
         return await this.apiClient.uploadFile(params, guard);
       } catch (error: unknown) {
-        const cloudErr = toCloudBackupError(error, '上传云端备份失败');
+        const cloudErr = toCloudBackupError(error, t('cloudBackup.msg.uploadFailed'));
         if (!isTransientCategory(cloudErr.category) || attempt >= this.maxTransientRetries) {
           throw cloudErr;
         }
@@ -1744,7 +1740,7 @@ export class CloudBackupCoordinator {
     if (!latest || latest.sessionId !== expectedSessionId) {
       throw new CloudBackupError({
         category: 'SESSION_CHANGED',
-        message: 'Dropbox 连接会话已变更，已中止旧操作。',
+        message: t('cloudBackup.msg.sessionChangedOp'),
       });
     }
   }

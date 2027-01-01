@@ -32,7 +32,7 @@ SideMemo 采用分阶段迭代方式推进，每个阶段严格聚焦明确的�
 
 ---
 
-## Phase 2B V1：Dropbox 云端备份与恢复（当前阶段）
+## Phase 2B V1：Dropbox 云端备份与恢复（已完成）
 
 **目标**：在严格保持**默认本地优先、离线可用、云端备份完全可选**的前提下，交付轻量、可靠、零配置负担的 Dropbox 专属应用目录云端备份与恢复能力。
 
@@ -41,6 +41,17 @@ SideMemo 采用分阶段迭代方式推进，每个阶段严格聚焦明确的�
 - 实现单主设备自动写入与他设备手动恢复：首次连接检测已有云端备份绝不自动覆盖；5 秒防抖自动备份 + 跨页面严格串行锁 + 启动 SHA-256 指纹对账（覆盖侧边栏重开与 Chrome 退出重启补做）；更新写入严格使用 `WriteMode.update(expectedRev)` + `autorename: false` + `strict_conflict: true` 防冲突覆盖。
 - 复用 Phase 2A `backupRepository` 与 `workspaceImportSync` 实现合并恢复（默认）与覆盖恢复（二次确认 + 持久化恢复快照 + 跨页面只读锁），恢复期间及恢复完成后暂停自动备份。
 - 在 Options 页面交付正式「云端备份」卡片（不暴露 App Key、Redirect URI、Token、`rev` 或 HTTP 状态码等技术参数），并在 Side Panel 底部清晰区分「本地已保存」与云端备份状态（未连接时不展示云端状态）。
+
+---
+
+## Phase 2C：国际化（候选验收中，待维护者 Review 与合并）
+
+**目标**：在不改变业务行为、数据结构、存储键、备份协议、Extension ID 与最小权限的前提下，交付简体中文（`zh_CN`）与英文（`en`）双语界面。
+
+- 默认跟随浏览器 UI 语言，未支持语言（含繁体中文）回退英文；暂不做应用内手动切换语言设置，不引入第三语言。
+- 基于 `@wxt-dev/i18n` 建立 `src/locales/{en,zh_CN}.yml`、`_locales` 构建产物、`default_locale: "en"` 与共享 `src/i18n/` 工具层（locale 解析、AntD locale、`<html lang>`/标题、日期与数字格式化）。
+- 分任务本地化 Side Panel/文件树（#13）、编辑器（#14）、Options/备份/云端备份（#15），补齐英文开源文档与 Chrome Web Store 双语素材（#16），并以 CI 双语翻译门禁与真实扩展多语言 E2E 回归完成发布候选验收（#18）；错误码与展示文案分离。
+- 架构、文案审计清单与并行文件所有权矩阵见 `docs/design/phase-2c-i18n-architecture.md`，验收报告见 `docs/reports/phase-2c-acceptance.md`。
 
 ---
 

@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import { chromeLocalStorageClient } from '@/repositories/storageClient';
 import {
   buildFolderStorageKey,
@@ -129,7 +130,7 @@ export function createFolderRepository(
       const validatedName = FolderNameSchema.parse(name);
       const existing = await this.getById(id);
       if (existing === null || existing.deletedAt !== null) {
-        throw new Error(`文件夹不存在或已删除：${id}`);
+        throw new Error(t('tree.errors.folderNotFoundOrDeleted', [id]));
       }
 
       const updated: Folder = FolderSchema.parse({
@@ -148,7 +149,7 @@ export function createFolderRepository(
     ): Promise<SoftDeleteFolderResult> {
       const existing = await this.getById(id);
       if (existing === null) {
-        throw new Error(`文件夹不存在：${id}`);
+        throw new Error(t('tree.errors.folderNotFound', [id]));
       }
       if (existing.deletedAt !== null) {
         return { folder: existing, affectedNoteIds: [] };
@@ -206,7 +207,7 @@ export function createFolderRepository(
     async restore(id: string): Promise<Folder> {
       const existing = await this.getById(id);
       if (existing === null) {
-        throw new Error(`文件夹不存在：${id}`);
+        throw new Error(t('tree.errors.folderNotFound', [id]));
       }
       if (existing.deletedAt === null) {
         return existing;

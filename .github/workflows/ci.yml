@@ -44,6 +44,9 @@ jobs:
       - name: TypeScript typecheck
         run: pnpm typecheck
 
+      - name: Verify i18n catalogs & UI localization
+        run: pnpm verify:i18n
+
       - name: Unit tests
         run: pnpm test
 
@@ -55,6 +58,12 @@ jobs:
 
       - name: Package & verify unpacked Chrome MV3 ZIP (CI verification)
         run: pnpm zip && node scripts/verify-release-build.mjs --target=unpacked --zip
+
+      - name: Ensure Ubuntu locales and CJK fonts for multi-locale E2E
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y locales fonts-noto-cjk
+          sudo locale-gen en_US.UTF-8 zh_CN.UTF-8 fr_FR.UTF-8 zh_TW.UTF-8
 
       - name: Install Playwright Chromium
         run: pnpm exec playwright install --with-deps chromium

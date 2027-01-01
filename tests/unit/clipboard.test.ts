@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mockBrowserI18nLocale } from './i18nTestUtils';
 import { copyMarkdownToClipboard } from '@/utils/clipboard';
 
 describe('copyMarkdownToClipboard', () => {
@@ -51,5 +52,20 @@ describe('copyMarkdownToClipboard', () => {
     expect(result.ok).toBe(false);
     expect(result.error).toContain('复制失败');
     expect(result.error).toContain('Permission denied');
+  });
+
+  it('returns English error messages for English and fallback locales', async () => {
+    mockBrowserI18nLocale('fr');
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: vi.fn().mockRejectedValue(new Error('Permission denied')) },
+    });
+    const failed = await copyMarkdownToClipboard('x');
+    expect(failed.error).toBe(
+      'Copy failed (Permission denied). Check clipboard permissions or copy manually',
+    );
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+    const unsupported = await copyMarkdownToClipboard('x');
+    expect(unsupported.error).toBe('Writing to the clipboard directly is not supported here');
   });
 });

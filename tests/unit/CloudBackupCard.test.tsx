@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App as AntdApp, ConfigProvider } from 'antd';
+import enUS from 'antd/locale/en_US';
 import zhCN from 'antd/locale/zh_CN';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
@@ -10,6 +11,7 @@ import type { ParsedCloudBackupPreview } from '@/features/cloudBackup/snapshotUt
 import { createDefaultCloudBackupState, type CloudBackupState } from '@/schemas/cloudBackup';
 import { SCHEMA_VERSION } from '@/schemas/notes';
 import { sideMemoTheme } from '@/styles/theme';
+import { mockBrowserI18nLocale } from './i18nTestUtils';
 
 function makeMockPreview(sourceDeviceId: string): ParsedCloudBackupPreview {
   return {
@@ -239,5 +241,130 @@ describe('CloudBackupCard UI', () => {
         enableAutoBackup: true,
       });
     });
+  });
+});
+
+describe.each([['en'], ['zh-TW']])('CloudBackupCard in English (ui language %s)', (uiLanguage) => {
+  beforeEach(() => {
+    fakeBrowser.reset();
+    mockBrowserI18nLocale(uiLanguage);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function renderEnglishCard(coordinator: CloudBackupCoordinator, configured = true) {
+    return render(
+      <ConfigProvider locale={enUS} theme={sideMemoTheme}>
+        <AntdApp>
+          <CloudBackupCard
+            coordinator={coordinator}
+            appConfig={{
+              appKey: configured ? 'public-app-key' : '',
+              configured,
+              channel: 'production',
+            }}
+          />
+        </AntdApp>
+      </ConfigProvider>,
+    );
+  }
+
+  it('renders the disconnected state in English and does not claim end-to-end encryption', async () => {
+    const coordinator = createMockCoordinator(createDefaultCloudBackupState());
+    renderEnglishCard(coordinator, false);
+
+    const panel = await screen.findByTestId('cloud-backup-panel');
+    expect(screen.getByTestId('cloud-connect-btn')).toHaveTextContent('Connect Dropbox');
+    expect(screen.getByTestId('cloud-connection-tag')).toHaveTextContent('Not connected');
+    expect(screen.getByTestId('cloud-unconfigured-alert')).toHaveTextContent(
+      'This build has no Dropbox app key configured',
+    );
+    expect(panel).toHaveTextContent('It is not end-to-end encrypted');
+    expect(panel.textContent ?? '').not.toMatch(/[\u4e00-\u9fff]/);
+  });
+
+  it('renders connected state, restore modal and disconnect wording in English', async () => {
+    const user = userEvent.setup();
+    const coordinator = createMockCoordinator({
+      ...createDefaultCloudBackupState('2026-12-20T12:30:00.000Z'),
+      connectionStatus: 'connected',
+      autoBackupEnabled: true,
+      lastBackupAt: '2026-12-20T12:30:00.000Z',
+      remoteRev: '015secretrev99999999999999',
+      knownRemoteExisted: true,
+    });
+    renderEnglishCard(coordinator);
+
+    const panel = await screen.findByTestId('cloud-connected-view');
+    expect(screen.getByTestId('cloud-connection-tag')).toHaveTextContent('Connected');
+    expect(screen.getByTestId('cloud-status-tag')).toHaveTextContent('Backed up');
+    expect(screen.getByTestId('cloud-backup-now-btn')).toHaveTextContent('Back up now');
+    expect(screen.getByTestId('cloud-last-backup-time')).toHaveTextContent(/2026/);
+    expect(screen.getByTestId('cloud-last-backup-time')).not.toHaveTextContent('Never');
+    expect(panel).not.toHaveTextContent('015secretrev99999999999999');
+
+    await user.click(screen.getByTestId('cloud-restore-btn'));
+    const restoreModal = await screen.findByTestId('cloud-restore-modal');
+    expect(restoreModal).toHaveTextContent('Another device');
+    expect(screen.getByTestId('cloud-confirm-restore-btn')).toHaveTextContent(
+      'Confirm merge restore',
+    );
+    await user.click(screen.getByTestId('cloud-restore-mode-replace'));
+    expect(screen.getByTestId('cloud-restore-replace-warning')).toHaveTextContent(
+      'no cross-key atomic transactions',
+    );
+    expect(restoreModal.textContent ?? '').not.toMatch(/[\u4e00-\u9fff]/);
+    await user.click(screen.getByTestId('cloud-cancel-restore-btn'));
+
+    await user.click(screen.getByTestId('cloud-disconnect-btn'));
+    const disconnect = await screen.findByTestId('cloud-disconnect-modal');
+    expect(disconnect).toHaveTextContent(
+      'No local notes and no backup file in Dropbox will be deleted',
+    );
+    expect(disconnect.textContent ?? '').not.toMatch(/[\u4e00-\u9fff]/);
+  });
+
+  it('renders conflict issue text by kind (ignoring persisted Chinese message) without leaking rev', async () => {
+    const coordinator = createMockCoordinator({
+      ...createDefaultCloudBackupState('2026-12-20T12:30:00.000Z'),
+      connectionStatus: 'connected',
+      autoBackupEnabled: false,
+      autoBackupPauseReason: 'conflict',
+      remoteRev: '015secretrev99999999999999',
+      issue: {
+        kind: 'conflict',
+        message: '检测到云端备份文件已被其他设备更新。',
+        occurredAt: '2026-12-20T12:30:00.000Z',
+        retryCount: 0,
+      },
+    });
+    renderEnglishCard(coordinator);
+
+    const alert = await screen.findByTestId('cloud-conflict-alert');
+    expect(alert).toHaveTextContent('Cloud backup version conflict detected');
+    expect(alert).toHaveTextContent('updated by another device or an outside action');
+    expect(alert.textContent ?? '').not.toMatch(/[\u4e00-\u9fff]/);
+    expect(screen.getByTestId('cloud-status-tag')).toHaveTextContent('Conflict');
+    expect(screen.getByTestId('cloud-backup-panel')).not.toHaveTextContent('015secret');
+  });
+
+  it('shows the English reauth banner by issue kind', async () => {
+    const coordinator = createMockCoordinator({
+      ...createDefaultCloudBackupState('2026-12-20T12:30:00.000Z'),
+      connectionStatus: 'reauth_required',
+      issue: {
+        kind: 'reauth_required',
+        message: 'Dropbox 授权已失效',
+        occurredAt: '2026-12-20T12:30:00.000Z',
+        retryCount: 0,
+      },
+    });
+    renderEnglishCard(coordinator);
+    const alert = await screen.findByTestId('cloud-reauth-alert');
+    expect(alert).toHaveTextContent('The Dropbox authorization has expired; reconnect required');
+    expect(alert.textContent ?? '').not.toMatch(/[\u4e00-\u9fff]/);
+    expect(screen.getByTestId('cloud-status-tag')).toHaveTextContent('Reconnect');
   });
 });

@@ -10,6 +10,7 @@ import {
   PushpinOutlined,
 } from '@ant-design/icons';
 import { Button, Dropdown, Tooltip, type MenuProps } from 'antd';
+import { t } from '@/i18n';
 import type { SaveStatus } from '@/features/autosave/autosaveCoordinator';
 import type { Note } from '@/schemas/notes';
 import styles from './NoteListItem.module.css';
@@ -45,27 +46,27 @@ export function NoteListItem({
   onRequestRename,
   onDelete,
 }: NoteListItemProps) {
-  const titleLabel = displayTitle.trim().length > 0 ? displayTitle : '无标题笔记';
+  const titleLabel = displayTitle.trim().length > 0 ? displayTitle : t('tree.untitledNote');
 
   const menuItems: MenuProps['items'] = [
     {
       key: 'pin',
       icon: note.pinned ? <PushpinFilled /> : <PushpinOutlined />,
-      label: note.pinned ? '取消置顶' : '置顶',
+      label: note.pinned ? t('tree.note.unpin') : t('tree.note.pin'),
       disabled: writeLocked,
       onClick: () => onTogglePin(note.id),
     },
     {
       key: 'move',
       icon: <FolderOutlined />,
-      label: '移动到...',
+      label: t('tree.note.move'),
       disabled: writeLocked,
       onClick: () => onRequestMove(note),
     },
     {
       key: 'rename',
       icon: <EditOutlined />,
-      label: '重命名',
+      label: t('tree.note.rename'),
       disabled: writeLocked,
       onClick: () => onRequestRename(note),
     },
@@ -75,7 +76,7 @@ export function NoteListItem({
     {
       key: 'delete',
       icon: <DeleteOutlined />,
-      label: '删除',
+      label: t('tree.note.delete'),
       danger: true,
       disabled: writeLocked,
       onClick: () => onDelete(note.id),
@@ -105,28 +106,39 @@ export function NoteListItem({
           aria-current={isActive ? 'page' : undefined}
         >
           {note.pinned ? (
-            <PushpinFilled className={styles.pinIcon} aria-label="已置顶" />
+            <PushpinFilled className={styles.pinIcon} aria-label={t('sidepanel.pinned')} />
           ) : (
             <FileTextOutlined className={styles.noteIcon} aria-hidden="true" />
           )}
           <span className={styles.titleText}>{titleLabel}</span>
           {saveStatus === 'error' && (
-            <span className={styles.statusDotError} title="保存失败" aria-label="保存失败" />
+            <span
+              className={styles.statusDotError}
+              title={t('tree.note.saveFailed')}
+              aria-label={t('tree.note.saveFailed')}
+            />
           )}
           {(saveStatus === 'dirty' || saveStatus === 'saving') && (
-            <span className={styles.statusDotDirty} title="未保存修改" aria-label="未保存修改" />
+            <span
+              className={styles.statusDotDirty}
+              title={t('tree.note.unsaved')}
+              aria-label={t('tree.note.unsaved')}
+            />
           )}
         </button>
       </Tooltip>
 
       <div className={styles.rowActions}>
-        <Tooltip title={isCopied ? '已复制' : '复制 Markdown 正文'} mouseEnterDelay={0.2}>
+        <Tooltip
+          title={isCopied ? t('sidepanel.copied') : t('sidepanel.copyMarkdown')}
+          mouseEnterDelay={0.2}
+        >
           <Button
             type="text"
             size="small"
             icon={isCopied ? <CheckOutlined /> : <CopyOutlined />}
             className={`${styles.actionIconBtn} ${isCopied ? styles.actionIconBtnSuccess : ''}`}
-            aria-label={`复制 Markdown：${titleLabel}`}
+            aria-label={t('tree.note.copyAria', [titleLabel])}
             data-testid={`note-copy-${note.id}`}
             data-copied={isCopied ? 'true' : 'false'}
             onClick={(event) => {
@@ -137,13 +149,13 @@ export function NoteListItem({
         </Tooltip>
 
         <Dropdown menu={{ items: menuItems }} trigger={['click']} placement="bottomRight">
-          <Tooltip title="更多操作" mouseEnterDelay={0.3}>
+          <Tooltip title={t('sidepanel.moreActions')} mouseEnterDelay={0.3}>
             <Button
               type="text"
               size="small"
               icon={<MoreOutlined />}
               className={`${styles.actionIconBtn} ${styles.menuBtn}`}
-              aria-label={`更多操作：${titleLabel}`}
+              aria-label={t('tree.note.moreAria', [titleLabel])}
               data-testid={`note-menu-${note.id}`}
             />
           </Tooltip>

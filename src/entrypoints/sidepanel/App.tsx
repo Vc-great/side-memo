@@ -44,6 +44,7 @@ import {
   subscribeCloudBackupState,
   subscribeSidePanelDraftFlushRequests,
 } from '@/services/cloudBackupBridge';
+import { formatNumber, t } from '@/i18n';
 import { subscribeWorkspaceImportSync } from '@/services/workspaceImportSync';
 import { UnsavedDraftError, useWorkspaceStore } from '@/stores/workspaceStore';
 import { copyMarkdownToClipboard } from '@/utils/clipboard';
@@ -132,7 +133,7 @@ export default function App() {
       if (state.externalImportInProgress || state.importSyncError !== null) {
         return {
           ok: false,
-          error: '侧边栏当前处于外部导入锁定状态，请先完成同步后再备份。',
+          error: t('sidepanel.import.flushLocked'),
         };
       }
       if (state.activeNoteId !== null && editorHandleRef.current) {
@@ -147,7 +148,7 @@ export default function App() {
       if (!flushed) {
         return {
           ok: false,
-          error: '侧边栏存在未能保存成功的笔记草稿，请先在侧边栏重试保存后再执行备份。',
+          error: t('sidepanel.import.flushFailed'),
         };
       }
       return { ok: true };
@@ -253,10 +254,10 @@ export default function App() {
 
   const activeFolderName = useMemo(() => {
     if (!activeNote || activeNote.folderId === null) {
-      return '根目录';
+      return t('tree.rootFolder');
     }
     const folder = folders.find((item) => item.id === activeNote.folderId);
-    return folder ? folder.name : '根目录';
+    return folder ? folder.name : t('tree.rootFolder');
   }, [activeNote, folders]);
 
   const activeSaveStatus = activeNote ? (saveStatusByNoteId[activeNote.id] ?? 'idle') : 'idle';
@@ -272,7 +273,7 @@ export default function App() {
     try {
       await createNote(null);
     } catch (error: unknown) {
-      message.error(error instanceof Error ? error.message : '新建笔记失败');
+      message.error(error instanceof Error ? error.message : t('sidepanel.toast.createFailed'));
     }
   };
 
@@ -313,9 +314,9 @@ export default function App() {
           setCopiedState(null);
           copyFeedbackTimerRef.current = null;
         }, 1500);
-        message.success('已复制 Markdown 正文');
+        message.success(t('sidepanel.toast.copySuccess'));
       } else {
-        message.error(result.error ?? '复制失败，请手动选择内容复制');
+        message.error(result.error ?? t('sidepanel.toast.copyFailed'));
       }
     },
     [message, resolveLatestNoteMarkdown],
@@ -334,24 +335,24 @@ export default function App() {
     }
     const latestMarkdown = resolveLatestNoteMarkdown(activeNote.id) ?? activeDraft.content;
     exportNoteAsMarkdown({ title: activeDraft.title, content: latestMarkdown });
-    message.success('已导出 Markdown 文件');
+    message.success(t('sidepanel.toast.exported'));
   }, [activeNote, activeDraft, message, resolveLatestNoteMarkdown]);
 
   const handleRetrySave = async () => {
     const ok = await retrySaveActiveNote();
     if (ok) {
-      message.success('重新保存成功');
+      message.success(t('sidepanel.save.retrySucceeded'));
     }
   };
 
   const handleRetryImportReload = async () => {
     const ok = await reloadAfterExternalImport();
     if (ok) {
-      message.success('已重新加载最新工作区数据');
+      message.success(t('sidepanel.import.reloadSucceeded'));
     } else if (useWorkspaceStore.getState().externalImportInProgress) {
-      message.info('外部备份导入仍在进行中，请等待导入完成');
+      message.info(t('sidepanel.import.stillInProgress'));
     } else {
-      message.error('重新加载工作区失败，请稍后重试');
+      message.error(t('sidepanel.import.reloadFailedToast'));
     }
   };
 
@@ -361,9 +362,9 @@ export default function App() {
     }
     try {
       const updated = await togglePinNote(activeNote.id);
-      message.success(updated.pinned ? '已置顶笔记' : '已取消置顶');
+      message.success(updated.pinned ? t('sidepanel.toast.pinned') : t('sidepanel.toast.unpinned'));
     } catch (error: unknown) {
-      message.error(error instanceof Error ? error.message : '操作失败');
+      message.error(error instanceof Error ? error.message : t('sidepanel.toast.operationFailed'));
     }
   };
 
@@ -374,27 +375,31 @@ export default function App() {
     const noteId = activeNote.id;
     try {
       await deleteNote(noteId);
-      message.success('已移入回收站');
+      message.success(t('sidepanel.toast.trashed'));
     } catch (error: unknown) {
       if (error instanceof UnsavedDraftError) {
         modal.confirm({
-          title: '存在未保存的修改',
-          content: '该笔记自动保存失败，继续删除将丢失未保存草稿。是否放弃修改并删除？',
-          okText: '放弃修改并删除',
+          title: t('tree.dialog.unsavedTitle'),
+          content: t('tree.dialog.unsavedDeleteContent'),
+          okText: t('tree.dialog.discardDelete'),
           okType: 'danger',
-          cancelText: '取消',
+          cancelText: t('tree.cancel'),
           onOk: async () => {
             try {
               await deleteNote(noteId, { forceDiscardUnsaved: true });
-              message.success('已移入回收站');
+              message.success(t('sidepanel.toast.trashed'));
             } catch (deleteError: unknown) {
-              message.error(deleteError instanceof Error ? deleteError.message : '删除失败');
+              message.error(
+                deleteError instanceof Error
+                  ? deleteError.message
+                  : t('sidepanel.toast.deleteFailed'),
+              );
             }
           },
         });
         return;
       }
-      message.error(error instanceof Error ? error.message : '删除失败');
+      message.error(error instanceof Error ? error.message : t('sidepanel.toast.deleteFailed'));
     }
   };
 
@@ -403,27 +408,29 @@ export default function App() {
         {
           key: 'pin',
           icon: activeNote.pinned ? <PushpinFilled /> : <PushpinOutlined />,
-          label: activeNote.pinned ? '取消置顶' : '置顶笔记',
+          label: activeNote.pinned ? t('sidepanel.moreMenu.unpin') : t('sidepanel.moreMenu.pin'),
           disabled: isWorkspaceLocked,
           onClick: () => void handleTogglePin(),
         },
         {
           key: 'move',
           icon: <FolderOutlined />,
-          label: '移动到目录...',
+          label: t('sidepanel.moreMenu.move'),
           disabled: isWorkspaceLocked,
           onClick: () => setMoveModalOpen(true),
         },
         {
           key: 'source',
           icon: <CodeOutlined />,
-          label: sourceViewMode ? '返回所见即所得编辑' : '查看 Markdown 源码',
+          label: sourceViewMode
+            ? t('sidepanel.moreMenu.backToWysiwyg')
+            : t('sidepanel.moreMenu.viewSource'),
           onClick: () => void toggleSourceViewMode(),
         },
         {
           key: 'export',
           icon: <DownloadOutlined />,
-          label: '导出 Markdown（.md）',
+          label: t('sidepanel.moreMenu.export'),
           onClick: handleExportMarkdown,
         },
         {
@@ -432,7 +439,7 @@ export default function App() {
         {
           key: 'delete',
           icon: <DeleteOutlined />,
-          label: '删除笔记（移入回收站）',
+          label: t('sidepanel.moreMenu.delete'),
           danger: true,
           disabled: isWorkspaceLocked,
           onClick: () => void handleDeleteActiveNote(),
@@ -449,7 +456,7 @@ export default function App() {
     if (externalImportInProgress) {
       return (
         <span className={styles.statusSaving} data-testid="import-sync-status">
-          <SyncOutlined spin /> 正在同步外部导入（已锁定写入）...
+          <SyncOutlined spin /> {t('sidepanel.import.syncingStatus')}
         </span>
       );
     }
@@ -457,40 +464,46 @@ export default function App() {
     if (importSyncError !== null) {
       return (
         <span className={styles.statusError} data-testid="import-reload-failed-status">
-          <ExclamationCircleOutlined /> 工作区重载失败（已锁定编辑）
+          <ExclamationCircleOutlined /> {t('sidepanel.import.reloadFailedStatus')}
         </span>
       );
     }
 
     if (!activeNote) {
-      return <span>本地优先 · 自动保存</span>;
+      return <span>{t('sidepanel.footer.localFirst')}</span>;
     }
 
-    const localPrefix = cloudStatus !== null ? '本地' : '';
+    const hasCloud = cloudStatus !== null;
 
     switch (activeSaveStatus) {
       case 'saving':
         return (
           <span className={styles.statusSaving}>
-            <SyncOutlined spin /> 正在保存...
+            <SyncOutlined spin /> {t('sidepanel.save.saving')}
           </span>
         );
       case 'dirty':
-        return <span className={styles.statusDirty}>{localPrefix}未保存修改</span>;
+        return (
+          <span className={styles.statusDirty}>
+            {hasCloud ? t('sidepanel.save.localDirty') : t('sidepanel.save.dirty')}
+          </span>
+        );
       case 'saved':
         return (
           <span className={styles.statusSaved}>
-            <CheckCircleOutlined /> {localPrefix}已保存
+            <CheckCircleOutlined />{' '}
+            {hasCloud ? t('sidepanel.save.localSaved') : t('sidepanel.save.saved')}
           </span>
         );
       case 'error':
         return (
           <span className={styles.statusError}>
-            <ExclamationCircleOutlined /> {localPrefix}保存失败
+            <ExclamationCircleOutlined />{' '}
+            {hasCloud ? t('sidepanel.save.localError') : t('sidepanel.save.error')}
           </span>
         );
       default:
-        return <span>{localPrefix}已保存</span>;
+        return <span>{hasCloud ? t('sidepanel.save.localSaved') : t('sidepanel.save.saved')}</span>;
     }
   };
 
@@ -545,7 +558,7 @@ export default function App() {
         <Tooltip
           title={
             cloudStatus.actionable
-              ? `${cloudStatus.detail}（点击前往设置处理）`
+              ? t('sidepanel.cloudStatus.actionTooltip', [cloudStatus.detail])
               : cloudStatus.detail
           }
           mouseEnterDelay={0.2}
@@ -557,7 +570,7 @@ export default function App() {
               onClick={handleOpenOptions}
               data-testid="cloud-backup-status"
               data-cloud-status={cloudStatus.kind}
-              aria-label={`云端备份状态：${cloudStatus.label}，前往设置处理`}
+              aria-label={t('sidepanel.cloudStatus.actionAriaLabel', [cloudStatus.label])}
             >
               {content}
             </button>
@@ -593,12 +606,12 @@ export default function App() {
           </Typography.Title>
         </div>
 
-        <Tooltip title="设置" mouseEnterDelay={0.2}>
+        <Tooltip title={t('sidepanel.settings')} mouseEnterDelay={0.2}>
           <Button
             type="text"
             icon={<SettingOutlined />}
             className={styles.iconBtn}
-            aria-label="设置"
+            aria-label={t('sidepanel.settings')}
             onClick={handleOpenOptions}
             data-testid="open-options-btn"
           />
@@ -611,7 +624,7 @@ export default function App() {
             type="info"
             showIcon
             data-testid="import-lock-banner"
-            title="正在执行外部备份导入，导入完成前已暂时锁定编辑与数据写入"
+            title={t('sidepanel.import.lockBanner')}
           />
         </div>
       )}
@@ -622,7 +635,7 @@ export default function App() {
             type="error"
             showIcon
             data-testid="import-reload-error-alert"
-            title="外部导入后重新加载工作区失败，已保持只读以保护数据"
+            title={t('sidepanel.import.reloadErrorTitle')}
             description={importSyncError}
             action={
               <Button
@@ -631,7 +644,7 @@ export default function App() {
                 onClick={() => void handleRetryImportReload()}
                 data-testid="retry-import-reload-btn"
               >
-                重新加载工作区
+                {t('sidepanel.import.reloadWorkspace')}
               </Button>
             }
           />
@@ -643,10 +656,10 @@ export default function App() {
           <Alert
             type="error"
             showIcon
-            title={`加载本地笔记失败：${initError}`}
+            title={t('sidepanel.loadFailed', [initError])}
             action={
               <Button size="small" onClick={() => void initialize()}>
-                重试
+                {t('sidepanel.save.retry')}
               </Button>
             }
           />
@@ -666,18 +679,18 @@ export default function App() {
           {loading && !initialized ? (
             <div className={styles.emptyEditor}>
               <Spin size="large" />
-              <p className={styles.emptyDesc}>正在加载本地笔记...</p>
+              <p className={styles.emptyDesc}>{t('sidepanel.loadingNotes')}</p>
             </div>
           ) : activeNote && activeDraft ? (
             <>
               <div className={styles.editorMetaBar} data-testid="editor-nav-bar">
                 <div className={styles.editorNavLeft}>
-                  <Tooltip title="返回笔记列表" mouseEnterDelay={0.2}>
+                  <Tooltip title={t('sidepanel.backToList')} mouseEnterDelay={0.2}>
                     <Button
                       type="text"
                       icon={<ArrowLeftOutlined />}
                       className={`${styles.iconBtn} ${styles.mobileBackBtn}`}
-                      aria-label="返回笔记列表"
+                      aria-label={t('sidepanel.backToList')}
                       onClick={() => setMobilePane('tree')}
                       data-testid="mobile-back-btn"
                     />
@@ -691,11 +704,11 @@ export default function App() {
                   </Tooltip>
 
                   {activeNote.pinned && (
-                    <Tooltip title="已置顶" mouseEnterDelay={0.2}>
+                    <Tooltip title={t('sidepanel.pinned')} mouseEnterDelay={0.2}>
                       <span
                         className={styles.pinBadge}
                         data-testid="editor-pin-tag"
-                        aria-label="已置顶"
+                        aria-label={t('sidepanel.pinned')}
                       >
                         <PushpinFilled />
                       </span>
@@ -705,14 +718,14 @@ export default function App() {
 
                 <div className={styles.editorNavActions}>
                   <Tooltip
-                    title={isEditorCopied ? '已复制' : '复制 Markdown 正文'}
+                    title={isEditorCopied ? t('sidepanel.copied') : t('sidepanel.copyMarkdown')}
                     mouseEnterDelay={0.2}
                   >
                     <Button
                       type="text"
                       icon={isEditorCopied ? <CheckOutlined /> : <CopyOutlined />}
                       className={`${styles.iconBtn} ${isEditorCopied ? styles.iconBtnSuccess : ''}`}
-                      aria-label="复制 Markdown 正文"
+                      aria-label={t('sidepanel.copyMarkdown')}
                       data-testid="editor-copy-btn"
                       data-copied={isEditorCopied ? 'true' : 'false'}
                       onClick={() => void handleCopyActiveMarkdown()}
@@ -724,12 +737,12 @@ export default function App() {
                     trigger={['click']}
                     placement="bottomRight"
                   >
-                    <Tooltip title="更多操作" mouseEnterDelay={0.2}>
+                    <Tooltip title={t('sidepanel.moreActions')} mouseEnterDelay={0.2}>
                       <Button
                         type="text"
                         icon={<MoreOutlined />}
                         className={styles.iconBtn}
-                        aria-label="更多操作"
+                        aria-label={t('sidepanel.moreActions')}
                         data-testid="note-more-menu-btn"
                       />
                     </Tooltip>
@@ -743,7 +756,7 @@ export default function App() {
                     type="error"
                     showIcon
                     data-testid="save-error-alert"
-                    title={activeSaveError ?? '自动保存失败，当前草稿仍保留在内存中'}
+                    title={activeSaveError ?? t('sidepanel.save.autosaveFailedFallback')}
                     action={
                       <Button
                         type="primary"
@@ -752,7 +765,7 @@ export default function App() {
                         onClick={() => void handleRetrySave()}
                         data-testid="retry-save-btn"
                       >
-                        立即重试
+                        {t('sidepanel.save.retryNow')}
                       </Button>
                     }
                   />
@@ -764,8 +777,8 @@ export default function App() {
                   type="text"
                   value={activeDraft.title}
                   maxLength={200}
-                  placeholder="无标题笔记"
-                  aria-label="笔记标题"
+                  placeholder={t('tree.untitledNote')}
+                  aria-label={t('sidepanel.noteTitleAria')}
                   className={styles.titleInput}
                   data-testid="note-title-input"
                   disabled={isWorkspaceLocked}
@@ -782,7 +795,7 @@ export default function App() {
                     fallback={
                       <div className={styles.editorLoading} data-testid="editor-loading-fallback">
                         <Spin />
-                        <span>正在加载编辑器...</span>
+                        <span>{t('sidepanel.loadingEditor')}</span>
                       </div>
                     }
                   >
@@ -803,10 +816,8 @@ export default function App() {
             </>
           ) : (
             <div className={styles.emptyEditor} data-testid="editor-empty-state">
-              <p className={styles.emptyTitle}>开始记录你的想法</p>
-              <p className={styles.emptyDesc}>
-                选择左侧列表中的笔记，或新建一篇本地 Markdown 笔记。
-              </p>
+              <p className={styles.emptyTitle}>{t('sidepanel.emptyTitle')}</p>
+              <p className={styles.emptyDesc}>{t('sidepanel.emptyDesc')}</p>
               <Button
                 type="primary"
                 icon={<FileAddOutlined />}
@@ -814,7 +825,7 @@ export default function App() {
                 onClick={() => void handleCreateFirstNote()}
                 data-testid="empty-create-note-btn"
               >
-                新建笔记
+                {t('sidepanel.createNote')}
               </Button>
             </div>
           )}
@@ -832,15 +843,31 @@ export default function App() {
               onClick={() => void handleRetrySave()}
               data-testid="footer-retry-save-btn"
             >
-              重试
+              {t('sidepanel.save.retry')}
             </Button>
           )}
           {renderCloudBackupStatus()}
         </div>
 
         <div className={styles.footerStats}>
-          <span data-testid="note-count-stat">共 {notes.length} 篇笔记</span>
-          {activeNote && <span data-testid="char-count-stat">{currentCharCount} 字</span>}
+          <span data-testid="note-count-stat">
+            {t(
+              notes.length === 1
+                ? 'sidepanel.footer.noteCountOne'
+                : 'sidepanel.footer.noteCountOther',
+              [formatNumber(notes.length)],
+            )}
+          </span>
+          {activeNote && (
+            <span data-testid="char-count-stat">
+              {t(
+                currentCharCount === 1
+                  ? 'sidepanel.footer.charCountOne'
+                  : 'sidepanel.footer.charCountOther',
+                [formatNumber(currentCharCount)],
+              )}
+            </span>
+          )}
         </div>
       </footer>
 
@@ -852,7 +879,7 @@ export default function App() {
           onSubmit={async (folderId) => {
             await moveNote(activeNote.id, folderId);
             setMoveModalOpen(false);
-            message.success('已移动笔记');
+            message.success(t('sidepanel.toast.moved'));
           }}
         />
       )}

@@ -20,6 +20,7 @@ import {
 } from '@/repositories/workspacePrefsRepository';
 import { SCHEMA_VERSION, type BackupPayload } from '@/schemas/notes';
 import type { StorageClient } from '@/types/storage';
+import { mockBrowserI18nLocale } from './i18nTestUtils';
 
 describe('backupRepository and workspacePrefsRepository', () => {
   const folderRepository = createFolderRepository();
@@ -30,6 +31,7 @@ describe('backupRepository and workspacePrefsRepository', () => {
   beforeEach(() => {
     fakeBrowser.reset();
     vi.restoreAllMocks();
+    mockBrowserI18nLocale('zh-CN');
   });
 
   it('exports full backup payload including active and soft-deleted folders and notes', async () => {
@@ -940,5 +942,67 @@ describe('backupRepository and workspacePrefsRepository', () => {
     await expect(noteRepository.getById(incomingId)).resolves.toMatchObject({
       title: '键顺序重排兼容笔记',
     });
+  });
+
+  it('localizes Zod schema validation errors in English without Chinese residue', () => {
+    mockBrowserI18nLocale('en');
+    const raw = JSON.stringify({
+      app: 'SideMemo',
+      schemaVersion: 1,
+      exportedAt: '2026-12-21T10:00:00.000Z',
+      folders: [
+        {
+          id: 'invalid-uuid',
+          name: 'Broken',
+          sortOrder: 0,
+          createdAt: '2026-12-21T10:00:00.000Z',
+          updatedAt: '2026-12-21T10:00:00.000Z',
+          deletedAt: null,
+        },
+      ],
+      notes: [],
+    });
+
+    let caught: unknown;
+    try {
+      backupRepository.parseAndValidateBackup(raw);
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(BackupValidationError);
+    expect((caught as BackupValidationError).code).toBe('INVALID_SCHEMA');
+    expect((caught as BackupValidationError).message).toContain(
+      'folders.0.id: Must be a valid UUID',
+    );
+    expect((caught as BackupValidationError).message).not.toMatch(/[\u4e00-\u9fff]/);
+  });
+
+  it('localizes Zod built-in type errors in both zh-CN and en', () => {
+    const raw = JSON.stringify({
+      app: 'SideMemo',
+      schemaVersion: 1,
+      exportedAt: '2026-12-21T10:00:00.000Z',
+      folders: 'not-an-array',
+      notes: [],
+    });
+
+    mockBrowserI18nLocale('zh-CN');
+    expect(() => backupRepository.parseAndValidateBackup(raw)).toThrow(/folders: 字段类型无效/);
+    try {
+      backupRepository.parseAndValidateBackup(raw);
+    } catch (error) {
+      expect((error as Error).message).not.toMatch(/Invalid input|expected array/i);
+    }
+
+    mockBrowserI18nLocale('en');
+    expect(() => backupRepository.parseAndValidateBackup(raw)).toThrow(
+      /folders: Invalid field type/,
+    );
+    try {
+      backupRepository.parseAndValidateBackup(raw);
+    } catch (error) {
+      expect((error as Error).message).not.toMatch(/[\u4e00-\u9fff]/);
+    }
   });
 });

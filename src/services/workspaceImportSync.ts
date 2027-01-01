@@ -1,4 +1,5 @@
 import { browser } from 'wxt/browser';
+import { t } from '@/i18n';
 import type { BackupImportMode } from '@/repositories/backupRepository';
 import { IMPORT_LOCK_KEY, IMPORT_SYNC_KEY } from '@/repositories/notesStorageKeys';
 import type { WorkspaceImportPrepareResponse, WorkspaceImportSyncMessage } from '@/types/messages';
@@ -386,7 +387,7 @@ function createPrepareCollector(channel: SyncChannelAdapter, importId: string): 
           if (!settled) {
             finish({
               ok: false,
-              error: '等待所有已打开的侧边栏完成草稿保存超时，已中止本次导入以保护数据，请重试。',
+              error: t('backup.sync.timeout'),
             });
           }
         }, discoveryWindowMs + prepareTimeoutMs);
@@ -422,7 +423,7 @@ export async function runExclusiveWorkspaceImport<T>(
       ok: false,
       importId,
       reason: 'CONCURRENT_IMPORT',
-      error: '当前已有另一项备份导入任务正在进行中，请等待其完成后再试。',
+      error: t('backup.sync.concurrent'),
     };
   }
 
@@ -437,7 +438,7 @@ export async function runExclusiveWorkspaceImport<T>(
             ok: false,
             importId,
             reason: 'CONCURRENT_IMPORT',
-            error: '当前已有另一项备份导入任务正在进行中，请等待其完成后再试。',
+            error: t('backup.sync.concurrent'),
           };
         }
 
@@ -466,7 +467,7 @@ export async function runExclusiveWorkspaceImport<T>(
                 ok: false,
                 importId,
                 reason: 'CONCURRENT_IMPORT',
-                error: '当前已有另一项备份导入任务正在进行中，请等待其完成后再试。',
+                error: t('backup.sync.concurrent'),
               };
             }
           } catch (error: unknown) {
@@ -477,7 +478,7 @@ export async function runExclusiveWorkspaceImport<T>(
               ok: false,
               importId,
               reason: 'LOCK_FAILED',
-              error: `无法创建导入独占锁：${detail}`,
+              error: t('backup.sync.lockFailed', [detail]),
             };
           }
         }
@@ -581,7 +582,7 @@ export async function runExclusiveWorkspaceImport<T>(
         ok: false,
         importId,
         reason: 'CONCURRENT_IMPORT',
-        error: '当前已有另一项备份导入任务正在进行中，请等待其完成后再试。',
+        error: t('backup.sync.concurrent'),
       }),
     );
   } finally {

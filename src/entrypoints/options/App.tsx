@@ -9,6 +9,7 @@ import { Alert, Button, Card, Descriptions, Space, Tag, Typography } from 'antd'
 import { useCallback, useEffect, useState } from 'react';
 import { browser } from 'wxt/browser';
 import { BrandMark } from '@/components/BrandMark';
+import { formatNumber, getAppLocale, t } from '@/i18n';
 import { BackupPanel } from '@/features/backup/BackupPanel';
 import { CloudBackupCard } from '@/features/cloudBackup/CloudBackupCard';
 import {
@@ -26,7 +27,8 @@ import { SCHEMA_VERSION } from '@/schemas/notes';
 import type { StorageProbeRecord } from '@/types/storage';
 import styles from './App.module.css';
 
-const PRIVACY_POLICY_URL = 'https://github.com/Vc-great/side-memo/blob/main/PRIVACY.md';
+const PRIVACY_POLICY_ZH_URL = 'https://github.com/Vc-great/side-memo/blob/main/PRIVACY.md';
+const PRIVACY_POLICY_EN_URL = 'https://github.com/Vc-great/side-memo/blob/main/PRIVACY.en.md';
 
 interface NotesDiagnostics {
   activeFolders: number;
@@ -61,12 +63,33 @@ function readExtensionMetadata() {
 function formatConnectionDiagLabel(status: CloudBackupDiagnostics['connectionStatus']): string {
   switch (status) {
     case 'connected':
-      return '已连接';
+      return t('options.diagnostics.connection.connected');
     case 'reauth_required':
-      return '待重新连接';
+      return t('options.diagnostics.connection.reauthRequired');
     default:
-      return '未连接';
+      return t('options.diagnostics.connection.disconnected');
   }
+}
+
+function formatCloudDiagnosticsSummary(diag: CloudBackupDiagnostics): string {
+  const parts = [
+    t('options.diagnostics.cloudProvider'),
+    formatConnectionDiagLabel(diag.connectionStatus),
+    diag.configured
+      ? t(
+          diag.buildChannel === 'development'
+            ? 'options.diagnostics.configuredDev'
+            : 'options.diagnostics.configuredProd',
+        )
+      : t('options.diagnostics.notConfigured'),
+  ];
+  if (diag.pendingChanges) {
+    parts.push(t('options.diagnostics.pendingChanges'));
+  }
+  if (diag.issueKind) {
+    parts.push(t('options.diagnostics.issueKind', [diag.issueKind]));
+  }
+  return parts.join(' · ');
 }
 
 async function fetchDiagnosticsSnapshot(): Promise<{
@@ -119,7 +142,7 @@ async function fetchDiagnosticsSnapshot(): Promise<{
     probeRecord,
     probeKeyCount,
     cloudDiagnostics,
-    errorMessage: errors.length > 0 ? errors.join('；') : null,
+    errorMessage: errors.length > 0 ? errors.join(t('options.diagnostics.errorSeparator')) : null,
   };
 }
 
@@ -136,6 +159,8 @@ export default function App() {
   const [loadingDiagnostics, setLoadingDiagnostics] = useState(false);
 
   const metadata = readExtensionMetadata();
+  const privacyPolicyUrl =
+    getAppLocale() === 'zh_CN' ? PRIVACY_POLICY_ZH_URL : PRIVACY_POLICY_EN_URL;
 
   const refreshDiagnostics = useCallback(async () => {
     setLoadingDiagnostics(true);
@@ -191,14 +216,14 @@ export default function App() {
             <BrandMark size={36} />
             <div className={styles.brandText}>
               <Typography.Title level={4} className={styles.title}>
-                SideMemo 设置
+                {t('options.title')}
               </Typography.Title>
               <Typography.Text
                 type="secondary"
                 className={styles.subtitle}
                 data-testid="options-subtitle"
               >
-                云端备份、本地数据管理与存储诊断
+                {t('options.subtitle')}
               </Typography.Text>
             </div>
           </div>
@@ -209,7 +234,7 @@ export default function App() {
           title={
             <Space size={6}>
               <CloudOutlined />
-              <span>云端备份</span>
+              <span>{t('options.cards.cloudBackup')}</span>
             </Space>
           }
           data-testid="options-cloud-backup-card"
@@ -221,7 +246,7 @@ export default function App() {
           title={
             <Space size={6}>
               <SaveOutlined />
-              <span>本地数据备份与恢复</span>
+              <span>{t('options.cards.localBackup')}</span>
             </Space>
           }
           data-testid="options-backup-card"
@@ -233,25 +258,27 @@ export default function App() {
           title={
             <Space size={6}>
               <InfoCircleOutlined />
-              <span>扩展运行摘要</span>
+              <span>{t('options.cards.summary')}</span>
             </Space>
           }
           data-testid="options-summary-card"
         >
           <Descriptions
+            className={styles.descriptions}
             size="small"
             column={1}
             bordered
             styles={{
-              label: { whiteSpace: 'nowrap' },
               content: { wordBreak: 'break-word' },
             }}
           >
-            <Descriptions.Item label="扩展名称">{metadata.name}</Descriptions.Item>
-            <Descriptions.Item label="Manifest 版本">
-              Manifest V{metadata.manifestVersion}
+            <Descriptions.Item label={t('options.summary.extensionName')}>
+              {metadata.name}
             </Descriptions.Item>
-            <Descriptions.Item label="已授予权限">
+            <Descriptions.Item label={t('options.summary.manifestVersion')}>
+              {t('options.summary.manifestVersionValue', [String(metadata.manifestVersion)])}
+            </Descriptions.Item>
+            <Descriptions.Item label={t('options.summary.grantedPermissions')}>
               <div className={styles.tags} data-testid="options-permissions">
                 {metadata.permissions.map((permission) => (
                   <Tag key={permission} color="geekblue">
@@ -260,7 +287,7 @@ export default function App() {
                 ))}
               </div>
             </Descriptions.Item>
-            <Descriptions.Item label="按需可选权限">
+            <Descriptions.Item label={t('options.summary.optionalPermissions')}>
               <div className={styles.tags} data-testid="options-optional-permissions">
                 {metadata.optionalPermissions.map((permission) => (
                   <Tag key={`opt-${permission}`} color="default">
@@ -269,20 +296,16 @@ export default function App() {
                 ))}
               </div>
             </Descriptions.Item>
-            <Descriptions.Item label="本地隐私声明">
-              <div>
-                采用本地优先（Local-first）存储模式，所有目录与笔记默认保存在本机 Chrome Storage
-                中；零远程代码、零遥测上报。仅当你主动连接 Dropbox 时，扩展才会向 Dropbox 官方 API
-                发起备份与恢复请求。
-              </div>
+            <Descriptions.Item label={t('options.summary.privacyLabel')}>
+              <div>{t('options.summary.privacyBody')}</div>
               <div style={{ marginTop: 6 }}>
                 <Typography.Link
-                  href={PRIVACY_POLICY_URL}
+                  href={privacyPolicyUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   data-testid="options-privacy-policy-link"
                 >
-                  查看完整隐私政策（PRIVACY.md）
+                  {t('options.summary.privacyLink')}
                 </Typography.Link>
               </div>
             </Descriptions.Item>
@@ -293,7 +316,7 @@ export default function App() {
           title={
             <Space size={6}>
               <DatabaseOutlined />
-              <span>存储诊断（开发/排障）</span>
+              <span>{t('options.cards.diagnostics')}</span>
             </Space>
           }
           extra={
@@ -303,54 +326,49 @@ export default function App() {
               onClick={() => void refreshDiagnostics()}
               data-testid="options-refresh-probe-btn"
             >
-              刷新
+              {t('options.diagnostics.refresh')}
             </Button>
           }
           data-testid="options-diagnostics-card"
         >
-          <div className={styles.diagnosticsNote}>
-            仅用于核验本地存储结构与脱敏只读状态排障，不展示任何访问令牌或敏感凭据，不影响日常笔记编辑。
-          </div>
+          <div className={styles.diagnosticsNote}>{t('options.diagnostics.note')}</div>
 
           <Descriptions
+            className={styles.descriptions}
             size="small"
             column={1}
             colon={false}
             styles={{
-              label: { whiteSpace: 'nowrap' },
               content: { wordBreak: 'break-word' },
             }}
           >
-            <Descriptions.Item label="Schema 版本">
+            <Descriptions.Item label={t('options.diagnostics.schemaVersion')}>
               <Tag color="blue" data-testid="options-schema-version">
                 v{SCHEMA_VERSION}
               </Tag>
             </Descriptions.Item>
-            <Descriptions.Item label="业务命名空间">
+            <Descriptions.Item label={t('options.diagnostics.namespace')}>
               <Typography.Text code className={styles.mono}>
                 {NOTES_STORAGE_NAMESPACE}*
               </Typography.Text>
             </Descriptions.Item>
-            <Descriptions.Item label="业务数据计数">
+            <Descriptions.Item label={t('options.diagnostics.counts')}>
               <span data-testid="options-notes-stats">
-                活跃目录 {notesDiagnostics.activeFolders} · 活跃笔记 {notesDiagnostics.activeNotes}{' '}
-                · 回收站笔记 {notesDiagnostics.trashedNotes}
+                {t('options.diagnostics.countsValue', [
+                  formatNumber(notesDiagnostics.activeFolders),
+                  formatNumber(notesDiagnostics.activeNotes),
+                  formatNumber(notesDiagnostics.trashedNotes),
+                ])}
               </span>
             </Descriptions.Item>
-            <Descriptions.Item label="云端备份诊断">
+            <Descriptions.Item label={t('options.diagnostics.cloud')}>
               <span data-testid="options-cloud-diag-summary">
                 {cloudDiagnostics
-                  ? `Dropbox（App Folder）· ${formatConnectionDiagLabel(cloudDiagnostics.connectionStatus)} · ${
-                      cloudDiagnostics.configured
-                        ? `应用已配置（${cloudDiagnostics.buildChannel === 'development' ? '开发构建' : '正式构建'}）`
-                        : '未配置应用标识'
-                    }${cloudDiagnostics.pendingChanges ? ' · 存在待备份修改' : ''}${
-                      cloudDiagnostics.issueKind ? ` · 异常分类：${cloudDiagnostics.issueKind}` : ''
-                    }`
-                  : '正在读取云端备份诊断状态…'}
+                  ? formatCloudDiagnosticsSummary(cloudDiagnostics)
+                  : t('options.diagnostics.cloudLoading')}
               </span>
             </Descriptions.Item>
-            <Descriptions.Item label="云端文件与设备">
+            <Descriptions.Item label={t('options.diagnostics.cloudMeta')}>
               <Typography.Text code className={styles.mono} data-testid="options-cloud-diag-meta">
                 {cloudDiagnostics
                   ? `${cloudDiagnostics.filePath}${
@@ -360,23 +378,26 @@ export default function App() {
                     }${
                       cloudDiagnostics.remoteRevPrefix
                         ? ` | rev:${cloudDiagnostics.remoteRevPrefix}`
-                        : ' | rev:none'
+                        : ` | rev:${t('options.diagnostics.revNone')}`
                     }`
                   : '/sidememo-backup-v1.json'}
               </Typography.Text>
             </Descriptions.Item>
-            <Descriptions.Item label="探针命名空间">
+            <Descriptions.Item label={t('options.diagnostics.probeNamespace')}>
               <Typography.Text code className={styles.mono}>
                 {STORAGE_PROBE_NAMESPACE}*
               </Typography.Text>
             </Descriptions.Item>
-            <Descriptions.Item label="探针有效键数">
-              <span data-testid="options-probe-count">{probeKeyCount}</span>
+            <Descriptions.Item label={t('options.diagnostics.probeKeyCount')}>
+              <span data-testid="options-probe-count">{formatNumber(probeKeyCount)}</span>
             </Descriptions.Item>
-            <Descriptions.Item label="探针持久化数据">
+            <Descriptions.Item label={t('options.diagnostics.probeData')}>
               {probeRecord ? (
                 <Typography.Text strong className={styles.mono} data-testid="options-probe-value">
-                  {probeRecord.value}（修订 v{probeRecord.revision}）
+                  {t('options.diagnostics.probeValue', [
+                    probeRecord.value,
+                    String(probeRecord.revision),
+                  ])}
                 </Typography.Text>
               ) : (
                 <Typography.Text
@@ -384,7 +405,7 @@ export default function App() {
                   className={styles.secondaryText}
                   data-testid="options-probe-empty"
                 >
-                  当前暂无已存储的验证记录。
+                  {t('options.diagnostics.probeEmpty')}
                 </Typography.Text>
               )}
             </Descriptions.Item>
@@ -394,7 +415,7 @@ export default function App() {
             <Alert
               type="error"
               showIcon
-              title="读取存储诊断状态失败"
+              title={t('options.diagnostics.probeError')}
               description={probeError}
               className={styles.probeAlert}
               data-testid="options-probe-error"

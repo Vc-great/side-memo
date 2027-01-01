@@ -14,6 +14,7 @@ import {
 } from '@ant-design/icons';
 import { App as AntdApp, Badge, Button, Dropdown, Input, Tag, Tooltip, type MenuProps } from 'antd';
 import { useMemo, useState } from 'react';
+import { formatNumber, t } from '@/i18n';
 import { NoteListItem } from '@/features/tree/NoteListItem';
 import { TrashPanel } from '@/features/tree/TrashPanel';
 import {
@@ -117,9 +118,9 @@ export function FileTreePanel({
     const markdown = drafts[noteId]?.content ?? targetNote.content;
     const result = await copyMarkdownToClipboard(markdown);
     if (result.ok) {
-      message.success('已复制 Markdown 正文');
+      message.success(t('sidepanel.toast.copySuccess'));
     } else {
-      message.error(result.error ?? '复制失败，请手动选择内容复制');
+      message.error(result.error ?? t('sidepanel.toast.copyFailed'));
     }
   };
 
@@ -129,22 +130,25 @@ export function FileTreePanel({
     } catch (error: unknown) {
       if (error instanceof UnsavedDraftError) {
         modal.confirm({
-          title: '当前笔记保存失败',
-          content:
-            '当前笔记存在未保存修改且自动保存失败。建议留在当前笔记重试保存；若继续新建，未保存草稿将暂留在内存中等待重试。',
-          okText: '仍要新建',
-          cancelText: '留在当前笔记',
+          title: t('tree.dialog.saveFailedTitle'),
+          content: t('tree.dialog.createContent'),
+          okText: t('tree.dialog.createOk'),
+          cancelText: t('tree.dialog.stay'),
           onOk: async () => {
             try {
               await createNote(folderId, { forceSwitchOnSaveError: true });
             } catch (createError: unknown) {
-              message.error(createError instanceof Error ? createError.message : '新建笔记失败');
+              message.error(
+                createError instanceof Error
+                  ? createError.message
+                  : t('sidepanel.toast.createFailed'),
+              );
             }
           },
         });
         return;
       }
-      message.error(error instanceof Error ? error.message : '新建笔记失败');
+      message.error(error instanceof Error ? error.message : t('sidepanel.toast.createFailed'));
     }
   };
 
@@ -154,22 +158,23 @@ export function FileTreePanel({
     } catch (error: unknown) {
       if (error instanceof UnsavedDraftError) {
         modal.confirm({
-          title: '当前笔记保存失败',
-          content:
-            '当前笔记存在未保存修改且自动保存失败。建议留在当前笔记重试保存；若继续切换，未保存草稿将暂留在内存中等待重试。',
-          okText: '仍要切换',
-          cancelText: '留在当前笔记',
+          title: t('tree.dialog.saveFailedTitle'),
+          content: t('tree.dialog.switchContent'),
+          okText: t('tree.dialog.switchOk'),
+          cancelText: t('tree.dialog.stay'),
           onOk: async () => {
             try {
               await selectNote(noteId, { forceSwitchOnSaveError: true });
             } catch (selectError: unknown) {
-              message.error(selectError instanceof Error ? selectError.message : '切换笔记失败');
+              message.error(
+                selectError instanceof Error ? selectError.message : t('tree.toast.switchFailed'),
+              );
             }
           },
         });
         return;
       }
-      message.error(error instanceof Error ? error.message : '切换笔记失败');
+      message.error(error instanceof Error ? error.message : t('tree.toast.switchFailed'));
     }
   };
 
@@ -179,10 +184,10 @@ export function FileTreePanel({
     }
     if (folderModal.mode === 'create') {
       await createFolder(name);
-      message.success(`已创建目录「${name}」`);
+      message.success(t('tree.toast.folderCreated', [name]));
     } else {
       await renameFolder(folderModal.folder.id, name);
-      message.success(`已重命名为「${name}」`);
+      message.success(t('tree.toast.folderRenamed', [name]));
     }
     setFolderModal(null);
   };
@@ -198,29 +203,32 @@ export function FileTreePanel({
       setDeleteTargetFolder(null);
       message.success(
         noteAction === 'move-to-trash'
-          ? `已删除目录「${folderName}」并将目录内笔记移入回收站`
-          : `已删除目录「${folderName}」`,
+          ? t('tree.toast.folderDeletedWithNotes', [folderName])
+          : t('tree.toast.folderDeleted', [folderName]),
       );
     } catch (error: unknown) {
       if (error instanceof UnsavedDraftError) {
         setDeleteTargetFolder(null);
         modal.confirm({
-          title: '目录内存在未保存的修改',
-          content:
-            '该目录内有笔记自动保存失败，继续删除将放弃未保存草稿。是否仍要放弃修改并删除目录？',
-          okText: '放弃修改并删除',
+          title: t('tree.dialog.folderUnsavedTitle'),
+          content: t('tree.dialog.folderUnsavedContent'),
+          okText: t('tree.dialog.discardDelete'),
           okType: 'danger',
-          cancelText: '取消',
+          cancelText: t('tree.cancel'),
           onOk: async () => {
             try {
               await deleteFolder(targetFolder.id, noteAction, { forceDiscardUnsaved: true });
               message.success(
                 noteAction === 'move-to-trash'
-                  ? `已删除目录「${folderName}」并将目录内笔记移入回收站`
-                  : `已删除目录「${folderName}」`,
+                  ? t('tree.toast.folderDeletedWithNotes', [folderName])
+                  : t('tree.toast.folderDeleted', [folderName]),
               );
             } catch (deleteError: unknown) {
-              message.error(deleteError instanceof Error ? deleteError.message : '删除目录失败');
+              message.error(
+                deleteError instanceof Error
+                  ? deleteError.message
+                  : t('tree.toast.deleteFolderFailed'),
+              );
             }
           },
         });
@@ -236,7 +244,7 @@ export function FileTreePanel({
     }
     await renameNote(renameTargetNote.id, title);
     setRenameTargetNote(null);
-    message.success('已更新笔记标题');
+    message.success(t('tree.toast.noteRenamed'));
   };
 
   const handleMoveNoteSubmit = async (folderId: string | null) => {
@@ -245,69 +253,73 @@ export function FileTreePanel({
     }
     await moveNote(moveTargetNote.id, folderId);
     setMoveTargetNote(null);
-    message.success('已移动笔记');
+    message.success(t('sidepanel.toast.moved'));
   };
 
   const handleTogglePin = async (noteId: string) => {
     try {
       const updated = await togglePinNote(noteId);
-      message.success(updated.pinned ? '已置顶笔记' : '已取消置顶');
+      message.success(updated.pinned ? t('sidepanel.toast.pinned') : t('sidepanel.toast.unpinned'));
     } catch (error: unknown) {
-      message.error(error instanceof Error ? error.message : '操作失败');
+      message.error(error instanceof Error ? error.message : t('sidepanel.toast.operationFailed'));
     }
   };
 
   const handleDeleteNote = async (noteId: string) => {
     try {
       await deleteNote(noteId);
-      message.success('已移入回收站');
+      message.success(t('sidepanel.toast.trashed'));
     } catch (error: unknown) {
       if (error instanceof UnsavedDraftError) {
         modal.confirm({
-          title: '存在未保存的修改',
-          content: '该笔记自动保存失败，继续删除将丢失未保存草稿。是否放弃修改并删除？',
-          okText: '放弃修改并删除',
+          title: t('tree.dialog.unsavedTitle'),
+          content: t('tree.dialog.unsavedDeleteContent'),
+          okText: t('tree.dialog.discardDelete'),
           okType: 'danger',
-          cancelText: '取消',
+          cancelText: t('tree.cancel'),
           onOk: async () => {
             try {
               await deleteNote(noteId, { forceDiscardUnsaved: true });
-              message.success('已移入回收站');
+              message.success(t('sidepanel.toast.trashed'));
             } catch (deleteError: unknown) {
-              message.error(deleteError instanceof Error ? deleteError.message : '删除笔记失败');
+              message.error(
+                deleteError instanceof Error
+                  ? deleteError.message
+                  : t('tree.toast.deleteNoteFailed'),
+              );
             }
           },
         });
         return;
       }
-      message.error(error instanceof Error ? error.message : '删除笔记失败');
+      message.error(error instanceof Error ? error.message : t('tree.toast.deleteNoteFailed'));
     }
   };
 
   const handleRestoreNote = async (noteId: string) => {
     try {
       await restoreNote(noteId);
-      message.success('已从回收站恢复笔记');
+      message.success(t('tree.toast.restored'));
     } catch (error: unknown) {
-      message.error(error instanceof Error ? error.message : '恢复笔记失败');
+      message.error(error instanceof Error ? error.message : t('tree.toast.restoreFailed'));
     }
   };
 
   const handleHardDeleteNote = async (noteId: string) => {
     try {
       await hardDeleteNote(noteId);
-      message.success('已彻底删除笔记');
+      message.success(t('tree.toast.hardDeleted'));
     } catch (error: unknown) {
-      message.error(error instanceof Error ? error.message : '彻底删除失败');
+      message.error(error instanceof Error ? error.message : t('tree.toast.hardDeleteFailed'));
     }
   };
 
   const handleEmptyTrash = async () => {
     try {
       await emptyTrash();
-      message.success('已清空回收站');
+      message.success(t('tree.toast.trashEmptied'));
     } catch (error: unknown) {
-      message.error(error instanceof Error ? error.message : '清空回收站失败');
+      message.error(error instanceof Error ? error.message : t('tree.toast.emptyTrashFailed'));
     }
   };
 
@@ -315,7 +327,7 @@ export function FileTreePanel({
     {
       key: 'rename-folder',
       icon: <EditOutlined />,
-      label: '重命名',
+      label: t('tree.folder.rename'),
       disabled: isWriteLocked,
       onClick: () => setFolderModal({ mode: 'rename', folder }),
     },
@@ -325,7 +337,7 @@ export function FileTreePanel({
     {
       key: 'delete-folder',
       icon: <DeleteOutlined />,
-      label: '删除目录',
+      label: t('tree.folder.delete'),
       danger: true,
       disabled: isWriteLocked,
       onClick: () => setDeleteTargetFolder(folder),
@@ -348,8 +360,8 @@ export function FileTreePanel({
           value={searchQuery}
           allowClear
           prefix={<SearchOutlined />}
-          placeholder="搜索笔记..."
-          aria-label="搜索笔记标题或正文"
+          placeholder={t('tree.search.placeholder')}
+          aria-label={t('tree.search.ariaLabel')}
           className={styles.searchInput}
           data-testid="global-search-input"
           onChange={(event) => {
@@ -361,24 +373,24 @@ export function FileTreePanel({
         />
 
         <div className={styles.toolbarActions}>
-          <Tooltip title="新建笔记" mouseEnterDelay={0.2}>
+          <Tooltip title={t('tree.toolbar.newNote')} mouseEnterDelay={0.2}>
             <Button
               type="text"
               icon={<FileAddOutlined />}
               className={`${styles.toolbarIconBtn} ${styles.newNoteIconBtn}`}
-              aria-label="新建笔记"
+              aria-label={t('tree.toolbar.newNote')}
               disabled={isWriteLocked}
               onClick={() => void handleCreateNote(null)}
               data-testid="new-note-btn"
             />
           </Tooltip>
 
-          <Tooltip title="新建文件夹" mouseEnterDelay={0.2}>
+          <Tooltip title={t('tree.toolbar.newFolder')} mouseEnterDelay={0.2}>
             <Button
               type="text"
               icon={<FolderAddOutlined />}
               className={styles.toolbarIconBtn}
-              aria-label="新建文件夹"
+              aria-label={t('tree.toolbar.newFolder')}
               disabled={isWriteLocked}
               onClick={() => setFolderModal({ mode: 'create' })}
               data-testid="new-folder-btn"
@@ -386,14 +398,14 @@ export function FileTreePanel({
           </Tooltip>
 
           <Badge count={trashedNotes.length} size="small" offset={[-3, 4]}>
-            <Tooltip title="回收站" mouseEnterDelay={0.2}>
+            <Tooltip title={t('tree.toolbar.trash')} mouseEnterDelay={0.2}>
               <Button
                 type="text"
                 icon={<DeleteOutlined />}
                 className={`${styles.toolbarIconBtn} ${
                   sidebarView === 'trash' ? styles.toolbarIconBtnActive : ''
                 }`}
-                aria-label="回收站"
+                aria-label={t('tree.toolbar.trash')}
                 aria-pressed={sidebarView === 'trash'}
                 data-testid="trash-toggle-btn"
                 onClick={() => setSidebarView(sidebarView === 'trash' ? 'tree' : 'trash')}
@@ -415,16 +427,22 @@ export function FileTreePanel({
           />
         ) : isSearching ? (
           <div data-testid="search-results-container">
-            <div className={styles.searchHeader}>找到 {searchResults.length} 篇匹配笔记</div>
+            <div className={styles.searchHeader}>
+              {t(searchResults.length === 1 ? 'tree.search.foundOne' : 'tree.search.foundOther', [
+                formatNumber(searchResults.length),
+              ])}
+            </div>
             {searchResults.length === 0 ? (
               <div className={styles.emptyWorkspace} data-testid="search-empty-state">
-                未找到包含「{searchQuery.trim()}」的笔记
+                {t('tree.search.empty', [searchQuery.trim()])}
               </div>
             ) : (
               <div className={styles.searchList}>
                 {searchResults.map((result) => {
                   const titleLabel =
-                    result.note.title.trim().length > 0 ? result.note.title : '无标题笔记';
+                    result.note.title.trim().length > 0
+                      ? result.note.title
+                      : t('tree.untitledNote');
                   const isActive = activeNoteId === result.note.id;
                   const isSearchCopied =
                     copiedNoteId === result.note.id && copiedSource === 'search';
@@ -458,7 +476,7 @@ export function FileTreePanel({
                       </button>
 
                       <Tooltip
-                        title={isSearchCopied ? '已复制' : '复制 Markdown 正文'}
+                        title={isSearchCopied ? t('sidepanel.copied') : t('sidepanel.copyMarkdown')}
                         mouseEnterDelay={0.2}
                       >
                         <Button
@@ -468,7 +486,7 @@ export function FileTreePanel({
                           className={`${styles.searchCopyBtn} ${
                             isSearchCopied ? styles.searchCopyBtnSuccess : ''
                           }`}
-                          aria-label={`复制 Markdown：${titleLabel}`}
+                          aria-label={t('tree.note.copyAria', [titleLabel])}
                           data-testid={`search-copy-${result.note.id}`}
                           data-copied={isSearchCopied ? 'true' : 'false'}
                           onClick={(event) => {
@@ -485,13 +503,13 @@ export function FileTreePanel({
           </div>
         ) : folders.length === 0 && notes.length === 0 ? (
           <div className={styles.emptyWorkspace} data-testid="tree-empty-state">
-            <span>还没有任何笔记或目录</span>
+            <span>{t('tree.empty.workspace')}</span>
             <Button
               type="primary"
               disabled={isWriteLocked}
               onClick={() => void handleCreateNote(null)}
             >
-              新建第一篇笔记
+              {t('tree.empty.createFirst')}
             </Button>
           </div>
         ) : (
@@ -531,13 +549,13 @@ export function FileTreePanel({
                     </Tooltip>
 
                     <div className={styles.folderActions}>
-                      <Tooltip title="在此目录新建笔记" mouseEnterDelay={0.2}>
+                      <Tooltip title={t('tree.folder.newNoteHere')} mouseEnterDelay={0.2}>
                         <Button
                           type="text"
                           size="small"
                           icon={<FileAddOutlined />}
                           className={styles.folderActionBtn}
-                          aria-label={`在此目录新建笔记：${folder.name}`}
+                          aria-label={t('tree.folder.newNoteAria', [folder.name])}
                           disabled={isWriteLocked}
                           data-testid={`folder-new-note-${folder.id}`}
                           onClick={(event) => {
@@ -552,13 +570,13 @@ export function FileTreePanel({
                         trigger={['click']}
                         placement="bottomRight"
                       >
-                        <Tooltip title="更多操作" mouseEnterDelay={0.3}>
+                        <Tooltip title={t('sidepanel.moreActions')} mouseEnterDelay={0.3}>
                           <Button
                             type="text"
                             size="small"
                             icon={<MoreOutlined />}
                             className={`${styles.folderActionBtn} ${styles.folderMenuBtn}`}
-                            aria-label={`目录操作：${folder.name}`}
+                            aria-label={t('tree.folder.menuAria', [folder.name])}
                             data-testid={`folder-menu-${folder.id}`}
                           />
                         </Tooltip>
@@ -572,7 +590,7 @@ export function FileTreePanel({
                       data-testid={`folder-children-${folder.id}`}
                     >
                       {folderNotes.length === 0 ? (
-                        <div className={styles.folderEmpty}>暂无笔记</div>
+                        <div className={styles.folderEmpty}>{t('tree.empty.folder')}</div>
                       ) : (
                         folderNotes.map((note) => (
                           <NoteListItem

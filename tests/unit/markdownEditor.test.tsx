@@ -11,9 +11,15 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ZH_CN_CREPE_LOCALE } from '@/features/editor/crepeLocale';
-import { CURATED_LANGUAGES } from '@/features/editor/curatedLanguages';
+import {
+  EN_CREPE_LOCALE,
+  getCodeCopyDoneLabel,
+  getCrepeLocaleConfig,
+  ZH_CN_CREPE_LOCALE,
+} from '@/features/editor/crepeLocale';
+import { CURATED_LANGUAGES, getPlainTextLanguageLabel } from '@/features/editor/curatedLanguages';
 import { MarkdownEditor } from '@/features/editor/MarkdownEditor';
+import { mockBrowserI18nLocale } from './i18nTestUtils';
 
 function ControlledEditorHarness({
   initialValue,
@@ -337,5 +343,124 @@ describe('MarkdownEditor (Milkdown Crepe)', () => {
     await waitFor(() => {
       expect(host.querySelector('.ProseMirror')).toHaveAttribute('contenteditable', 'true');
     });
+  });
+
+  describe('i18n (zh_CN / en / fallback)', () => {
+    it('keeps identical Crepe locale key sets across zh_CN and en with no Chinese leakage in en', () => {
+      const zhKeys = Object.keys(ZH_CN_CREPE_LOCALE).sort();
+      const enKeys = Object.keys(EN_CREPE_LOCALE).sort();
+
+      expect(enKeys).toEqual(zhKeys);
+      expect(enKeys).toHaveLength(49);
+
+      for (const key of enKeys as Array<keyof typeof EN_CREPE_LOCALE>) {
+        expect(ZH_CN_CREPE_LOCALE[key]?.trim().length).toBeGreaterThan(0);
+        expect(EN_CREPE_LOCALE[key]?.trim().length).toBeGreaterThan(0);
+        expect(EN_CREPE_LOCALE[key]).not.toMatch(/[\u4e00-\u9fff]/);
+      }
+
+      expect(ZH_CN_CREPE_LOCALE['code.noLanguage']).toBe('纯文本');
+      expect(EN_CREPE_LOCALE['code.noLanguage']).toBe('Plain text');
+      expect(CURATED_LANGUAGES).toHaveLength(15);
+      for (const lang of CURATED_LANGUAGES) {
+        expect(lang.name).not.toMatch(/[\u4e00-\u9fff]/);
+      }
+    });
+
+    it('resolves Crepe locale, copy-done label, and plain-text label per browser language with English fallback', () => {
+      mockBrowserI18nLocale('zh-CN');
+      expect(getCrepeLocaleConfig()).toBe(ZH_CN_CREPE_LOCALE);
+      expect(getCodeCopyDoneLabel()).toBe('已复制');
+      expect(getPlainTextLanguageLabel()).toBe('纯文本');
+
+      mockBrowserI18nLocale('en');
+      expect(getCrepeLocaleConfig()).toBe(EN_CREPE_LOCALE);
+      expect(getCodeCopyDoneLabel()).toBe('Copied');
+      expect(getPlainTextLanguageLabel()).toBe('Plain text');
+
+      mockBrowserI18nLocale('ja');
+      expect(getCrepeLocaleConfig()).toBe(EN_CREPE_LOCALE);
+      expect(getCodeCopyDoneLabel()).toBe('Copied');
+      expect(getPlainTextLanguageLabel()).toBe('Plain text');
+
+      mockBrowserI18nLocale('zh-TW');
+      expect(getCrepeLocaleConfig()).toBe(EN_CREPE_LOCALE);
+      expect(getCodeCopyDoneLabel()).toBe('Copied');
+      expect(getPlainTextLanguageLabel()).toBe('Plain text');
+
+      // Explicit locale parameter overrides browser UI language
+      expect(getCrepeLocaleConfig('zh_CN')).toBe(ZH_CN_CREPE_LOCALE);
+      expect(getCrepeLocaleConfig('en')).toBe(EN_CREPE_LOCALE);
+    });
+
+    it('renders localized ARIA labels and source mode controls in zh-CN', async () => {
+      mockBrowserI18nLocale('zh-CN');
+
+      render(
+        <MarkdownEditor
+          noteId="i18n-zh-note"
+          value={'# 中文笔记'}
+          sourceMode
+          onChange={() => {}}
+          onExitSourceMode={() => {}}
+        />,
+      );
+
+      const host = screen.getByTestId('wysiwyg-editor-host');
+      await waitFor(
+        () => {
+          expect(host.querySelector('.ProseMirror')).toHaveAttribute(
+            'aria-label',
+            '笔记正文编辑器',
+          );
+        },
+        { timeout: 5000 },
+      );
+
+      expect(screen.getByTestId('source-mode-header')).toHaveTextContent('Markdown 源码模式');
+      expect(screen.getByTestId('copy-source-btn')).toHaveTextContent('复制源码');
+      expect(screen.getByTestId('exit-source-mode-btn')).toHaveTextContent('返回所见即所得');
+      const textarea = screen.getByTestId('markdown-source-textarea');
+      expect(textarea).toHaveAttribute('aria-label', 'Markdown 源码编辑器');
+      expect(textarea).toHaveAttribute('placeholder', '在此编辑原始 Markdown 源码...');
+    });
+
+    it.each(['en', 'zh-TW', 'ja'])(
+      'renders English ARIA labels and source mode controls for %s locale',
+      async (uiLocale) => {
+        mockBrowserI18nLocale(uiLocale);
+
+        render(
+          <MarkdownEditor
+            noteId={`i18n-${uiLocale}-note`}
+            value={'# English note'}
+            sourceMode
+            onChange={() => {}}
+            onExitSourceMode={() => {}}
+          />,
+        );
+
+        const host = screen.getByTestId('wysiwyg-editor-host');
+        await waitFor(
+          () => {
+            expect(host.querySelector('.ProseMirror')).toHaveAttribute(
+              'aria-label',
+              'Note body editor',
+            );
+          },
+          { timeout: 5000 },
+        );
+
+        expect(screen.getByTestId('source-mode-header')).toHaveTextContent('Markdown source mode');
+        expect(screen.getByTestId('copy-source-btn')).toHaveTextContent('Copy source');
+        expect(screen.getByTestId('exit-source-mode-btn')).toHaveTextContent('Back to WYSIWYG');
+        const textarea = screen.getByTestId('markdown-source-textarea');
+        expect(textarea).toHaveAttribute('aria-label', 'Markdown source editor');
+        expect(textarea).toHaveAttribute('placeholder', 'Edit raw Markdown source here...');
+        expect(screen.getByTestId('source-mode-container').textContent).not.toMatch(
+          /[\u4e00-\u9fff]/,
+        );
+      },
+    );
   });
 });
