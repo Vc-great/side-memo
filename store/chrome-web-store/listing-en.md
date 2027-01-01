@@ -2,7 +2,7 @@
 
 > Language: [简体中文](listing-zh-CN.md) | [English](listing-en.md)
 
-This document provides the English Chrome Web Store listing copy and disclosure guide, written strictly according to the actual behavior of SideMemo's public source code. For step-by-step manual submission checks, see the [Chrome Web Store Localization Checklist](../../docs/guides/cws-localization-checklist.md).
+Use this draft after completing the package, device, and privacy checks for T14. For step-by-step manual submission checks, see the [Chrome Web Store Localization Checklist](../../docs/guides/cws-localization-checklist.md).
 
 ---
 
@@ -15,29 +15,29 @@ This document provides the English Chrome Web Store listing copy and disclosure 
 
 ### Short Description (≤ 132 characters)
 
-> Local-first Chrome side panel Markdown notes with folders, search, JSON export/import, and optional Dropbox backup.
+> A lightweight, local-first Chrome side panel notes extension.
 
-(115 characters, well below the 132-character limit.)
+The store reads this description automatically from `manifest.json` via `_locales/en/messages.json` in the uploaded package (61 Unicode code points). Verify it in the listing preview.
 
 ### Detailed Description
 
 ```text
-SideMemo is a lightweight, local-first, open-source (MIT) Chrome side panel notes extension that lets you capture, organize, and search Markdown notes right alongside your browsing—no tab switching and no required account.
+SideMemo is a lightweight, local-first, open-source (MIT) Chrome side panel notes extension that lets you capture, organize, and search Markdown notes right alongside your browsing. You can use it offline without an account.
 
 [Core Features]
 1. WYSIWYG Markdown Editor
    - Built on Milkdown Crepe with support for headings, lists, task checklists, blockquotes, tables, and syntax highlighting for 15 curated programming languages.
    - Includes a floating selection toolbar and one-click toggle to plain Markdown source view while preserving plain Markdown as the sole persistence format.
-   - Debounced autosave with per-note serial write protection; flushes on note switch, mode switch, or panel close, and retains drafts with manual retry if storage errors occur.
+   - Autosaves while you edit and flushes pending edits on note or mode switch. SideMemo attempts to save when the panel is hidden or closed. If storage errors occur while the panel is open, it keeps drafts available for manual retry.
 
 2. Clean Two-Level File Tree & Real-Time Search
    - Top-level folders and notes with pin, rename, move, single-note .md export, and one-click pure Markdown copy.
    - Global real-time search matches both note titles and bodies, showing folder badges and body excerpts.
-   - Built-in Trash with safe restore (automatically falls back to root if the original folder was deleted).
+   - Restore notes that are still in the Trash. If the original folder was deleted, the note is restored to the root.
 
 3. Bilingual UI Following Browser Language
    - Supports English (en) and Simplified Chinese (zh_CN), automatically following your browser UI language.
-   - Unsupported languages (including Traditional Chinese) fall back to English. An in-app language switcher is not included in this phase.
+   - Unsupported languages (including Traditional Chinese) fall back to English. Language selection follows Chrome settings.
 
 4. Responsive Side Panel Layout
    - Adapts continuously from narrow widths (320px+) to wide split-pane view (768px+) without unmounting the editor or losing drafts when resizing.
@@ -45,12 +45,13 @@ SideMemo is a lightweight, local-first, open-source (MIT) Chrome side panel note
 5. Local JSON Backup & Optional Dropbox Cloud Backup
    - Export full local JSON backups and import with strict schema validation, summary preview, and explicit Merge / Replace confirmation.
    - Local data is stored as plain JSON in chrome.storage.local (approx. 10 MB default quota, no cross-key ACID transactions), not end-to-end encrypted.
-   - Optional Dropbox backup uses OAuth 2.0 + PKCE to connect your own Dropbox App Folder (minimal 3 scopes: files.metadata.read, files.content.read, files.content.write), reading/writing only /sidememo-backup-v1.json (plain UTF-8 JSON, not end-to-end encrypted).
+   - Optional Dropbox backup connects to your own App Folder with OAuth 2.0 and PKCE using three scopes (files.metadata.read, files.content.read, files.content.write). SideMemo transfers one file, /sidememo-backup-v1.json, directly over HTTPS. The file is plain UTF-8 JSON without client-side end-to-end encryption. It contains folders, notes (including Trash), a random device UUID, the generation time, and format metadata. SideMemo uses conditional revision (rev) writes to protect against silent overwrites.
    - Uses a single primary device automatic backup + manual restore on other devices model (not real-time two-way sync).
-   - 100% offline with zero external network requests when Dropbox is not connected.
+   - The local note workflow makes no background network requests before you connect Dropbox. SideMemo stores OAuth credentials and the Dropbox account ID, if returned, locally. On first setup with no remote backup, SideMemo automatically creates and uploads the first snapshot after OAuth succeeds, without a separate upload confirmation. If a backup exists, SideMemo downloads and checks it first, with automatic backup initially paused.
+   - Pausing stops new automatic backup jobs. A job already started may still upload or retry. Manual backup and opening a restore preview can still contact Dropbox. Disconnecting clears the local session first, then attempts to revoke the token with Dropbox. Local notes and the remote backup are retained. The developer receives no credentials, account ID, or backup.
 
 6. Least Privilege & Privacy
-   - Default permissions are strictly limited to sidePanel and storage; optional permission identity is requested only when you click Connect Dropbox.
+   - Default permissions are limited to sidePanel and storage. SideMemo requests the optional identity permission only when you click Connect Dropbox.
    - Zero host_permissions, zero remote code, zero telemetry, and no developer-hosted backend servers.
 ```
 
@@ -70,7 +71,7 @@ SideMemo is a lightweight, local-first, open-source (MIT) Chrome side panel note
 
 For Chrome Web Store Dashboard **Privacy practices → Single purpose**:
 
-> SideMemo's single purpose is to provide local-first Markdown note taking, organization, search, and backup/restore inside the Chrome side panel (supporting local JSON export/import and optional backup to the user's own Dropbox App Folder).
+> Take, organize, find, and back up local-first Markdown notes in the Chrome side panel, with local JSON export and restore and optional backup to the user’s own Dropbox App Folder.
 
 ---
 
@@ -79,8 +80,8 @@ For Chrome Web Store Dashboard **Privacy practices → Single purpose**:
 For Chrome Web Store Dashboard **Privacy practices → Permission justifications**:
 
 - **`sidePanel`**: Displays the SideMemo notes workspace (file tree and Markdown editor) inside Chrome's side panel so users can take and reference notes without leaving the current tab.
-- **`storage`**: Persists folders, note contents, trash records, workspace preferences, and optional Dropbox cloud backup state in local `chrome.storage.local` for offline access and browser restart persistence.
-- **`identity` (`optional_permissions`, requested on demand)**: Requested only when the user clicks **Connect Dropbox** on the Settings page to execute `chrome.identity.launchWebAuthFlow` for Dropbox OAuth 2.0 + PKCE authorization. Users who do not enable cloud backup are never prompted for this permission.
+- **`storage`**: Keeps notes, folders, Trash, settings, and the optional Dropbox session and backup state in `chrome.storage.local` for offline use. The default quota is about 10 MB, and storage provides no cross-key ACID transactions.
+- **`identity` (`optional_permissions`, requested on demand)**: Requested only when the user clicks **Connect Dropbox** on the Settings page to execute `chrome.identity.launchWebAuthFlow` for Dropbox OAuth 2.0 + PKCE authorization.
 - **Remote code**: Select **No, I am not using remote code**. All scripts, styles, icons, and assets are bundled locally inside the extension package.
 
 ---
@@ -97,21 +98,23 @@ https://github.com/Vc-great/side-memo/blob/main/PRIVACY.en.md
 
 ### 5.2 Data Usage Disclosures
 
-Under Chrome Web Store's definition of data collection:
+Disclose local processing as well as optional transfers to Dropbox. Use the source-backed categories below and confirm the mapping for user-created notes in the actual Dashboard during T14.
 
-- **When Dropbox is not connected (default)**: All notes and preferences stay exclusively in local `chrome.storage.local` with zero external network requests and zero data leaving the device.
-- **When the user actively connects Dropbox** (even if automatic backup is paused, background uploads stop, while manual actions such as Back up now, status checks, or manual restore still communicate with Dropbox until disconnected):
-  - The backup file (`/sidememo-backup-v1.json`) is uploaded over HTTPS directly from the browser to the **user's own Dropbox App Folder**. OAuth 2.0 + PKCE tokens and account ID (if returned) are stored locally in `chrome.storage.local` and never sent to the developer.
-  - Disclose as applicable on the Dashboard Data Usage form:
-    - **Website content / User-generated content**: Only if the user enables optional Dropbox backup, notes are backed up to the user's own Dropbox App Folder. The developer does not collect, store, or access user data.
-    - **Authentication information**: Only when the user connects Dropbox, OAuth tokens are exchanged directly with Dropbox and saved locally in `chrome.storage.local`, never sent to any developer server.
-    - **All other categories** (Personally identifiable information, Health, Financial, Personal communications, Location, Web history, User activity): **Unchecked** (not collected).
+- **Personally identifiable information**. Select this category for the Dropbox `account_id`, if returned. SideMemo stores it locally to associate and distinguish accounts.
+- **Authentication information**. Select this category for Dropbox OAuth access and refresh tokens. SideMemo stores them locally and exchanges credentials directly with Dropbox for authorization, refresh, API access, or revocation.
+- **User-created notes and folders**. Disclose local processing and optional upload of folders, notes (including Trash), the random device UUID, generation time, and format metadata. **Website content** is only a candidate for T14 to check against the actual Dashboard. SideMemo does not actively extract content from visited pages, communications, location, browsing history, or user activity. Users can put arbitrary content in their notes.
 
-### 5.3 Certifications (Check all three)
+For reviewer notes, use the Dropbox data and workflow disclosure in the detailed description above. During T14, verify which information users see in the extension and when they explicitly consent before data exchange and the first upload. Confirm how the store disclosures align with the in-product disclosure. [Chrome Web Store user data FAQ](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq) · [Disclosure requirements](https://developer.chrome.com/docs/webstore/program-policies/disclosure-requirements)
 
-1. **I do not sell or transfer user data to third parties, outside of the approved use cases** — Checked.
-2. **I do not use or transfer user data for purposes that are unrelated to the item's single purpose** — Checked.
-3. **I do not use or transfer user data to determine creditworthiness or for lending purposes** — Checked.
+### 5.3 Data Protection and Certifications
+
+During T14, verify how the Chrome Web Store’s at-rest requirements apply and record the evidence for each boundary.
+
+- **In transit**. SideMemo uses official Dropbox HTTPS endpoints to transfer plain UTF-8 JSON without client-side end-to-end encryption.
+- **Local Chrome profile**. Notes, folders, Trash, recovery snapshots, and the OAuth session (including credentials and any returned account ID) are stored as readable structures. Verify what protects those records and assess user-exported JSON separately.
+- **Dropbox App Folder**. Dropbox documents AES-256 encryption for files at rest on its servers. Confirm the scope for the account and App Folder used in the release. [Dropbox cloud security](https://www.dropbox.com/features/cloud-storage/cloud-security)
+
+After resolving the data category and security checks, have the maintainer verify the Dashboard’s three certifications on sale or transfer outside approved uses, use unrelated to the item’s single purpose, and creditworthiness or lending. Keep submission on hold if the evidence is incomplete. [Chrome Web Store user data FAQ, Q8–Q10](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq)
 
 ---
 

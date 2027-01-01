@@ -15,6 +15,8 @@
 | 体积            | 运行时 `i18n` 本身 < 2 KB（入口 chunk 增量可忽略）；`_locales` 两份 messages.json 合计约 0.6 KB（随词条增长）；`antd/locale/en_US` 新增进入 Side Panel / Options 共享 chunk 的 antd locale 约数 KB |
 | 无需决策门禁    | 未触发 D1（库兼容）/ D3（权限、网络、存储、Extension ID）。Manifest 权限、`key`、CWS 剥离 `key` 逻辑均未改动                                                                                       |
 
+表中的约 0.6 KB 是早期语言包的估算。当前每种语言编译后各有 562 条词条，`_locales/{en,zh_CN}/messages.json` 合计 122,659 字节，按未压缩的原始 JSON 文件大小统计。
+
 ### 键名转换
 
 `t('manifest.description')` 在 `messages.json` 中的键为 `manifest_description`（`.` → `_`）。Manifest 中引用写作 `__MSG_manifest_description__`。

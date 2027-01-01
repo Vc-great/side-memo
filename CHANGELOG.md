@@ -7,7 +7,7 @@
 ### 国际化（Phase 2C）
 
 - **简体中文（`zh_CN`）与英文（`en`）双语界面**（Epic #11，#12 / #13 / #14 / #15 / #16 / #18）
-  - 基于 `@wxt-dev/i18n` 接入双语语言包（`src/locales/en.yml`、`src/locales/zh_CN.yml`，共 540 条同步词条），Manifest 设置 `default_locale: "en"`；默认跟随 Chrome 浏览器 UI 语言，未支持语言（含繁体中文）自动回退英文，暂不提供应用内手动语言切换。
+  - 基于 `@wxt-dev/i18n` 接入双语语言包（`src/locales/en.yml`、`src/locales/zh_CN.yml`，共 562 条同步词条），Manifest 设置 `default_locale: "en"`；默认跟随 Chrome 浏览器 UI 语言，未支持语言（含繁体中文）自动回退英文，暂不提供应用内手动语言切换。
   - 完成 Manifest 描述与操作标题、Side Panel 工作区/二级文件树/搜索/回收站/弹窗、Milkdown Crepe 编辑器悬浮工具栏/代码块提示/安全外链拦截提示，以及 Options 设置页/本地 JSON 备份恢复/Dropbox 云端备份卡片与状态栏的全量双语本地化，并保持错误码与展示文案分离。
   - 严格保持原有最小权限（`sidePanel`、`storage` 与按需 `optional_permissions: ["identity"]`）、零 `host_permissions`、固定 Extension ID（`focchnhijoccdbhdfhdngbkaheafbkjh`）与 `sidememo:v1:*` 本地数据结构，完全向后兼容 v0.2.0 本地数据。
   - 修复 Options 设置页在 `320px` 窄屏下英文长标签因 `white-space: nowrap` 导致的横向溢出问题。

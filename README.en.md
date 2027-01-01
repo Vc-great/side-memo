@@ -8,14 +8,13 @@
 
 SideMemo is a lightweight, **local-first**, open-source Chrome side panel notes extension built with Manifest V3 and WXT.
 
-> **Current Status: Phase 2C Bilingual Localization in Development (Candidate, Not Yet Formally Released)**
-> Building on Phase 2B V1 (optional Dropbox App Folder cloud backup and restore), this branch integrates Simplified Chinese (`zh_CN`) and English (`en`) localization. The UI follows your browser UI language automatically and falls back to English for all unsupported languages (including Traditional Chinese). An in-app language switcher is not included in this phase. When Dropbox is not connected, SideMemo operates 100% offline with zero external network requests.
+> The UI follows Chrome’s display language and supports Simplified Chinese (`zh_CN`) and English (`en`). Other languages, including Traditional Chinese, fall back to English. Language selection follows Chrome settings. Local notes work offline, and backup and restore through Dropbox App Folder are optional.
 
 ## Core Features (Phase 2A + Phase 2B V1 + Phase 2C)
 
 - **Strict Two-Level File Tree**: Top-level folders and root notes only (no nested subfolders). Supports creating, renaming, and deleting folders (non-empty folders move child notes back to root by default), creating/pinning/moving notes, and restoring expanded state and last opened note.
 - **WYSIWYG Markdown Editor**: Powered by Milkdown Crepe (`CrepeBuilder`), supporting CommonMark + GFM (headings, lists, task lists, blockquotes, tables, and 15 curated CodeMirror 6 languages), a floating selection toolbar, bilingual labels, and a Markdown source toggle. Plain Markdown is the sole persistence format (`preserveSource: true`).
-- **Reliable Autosave**: Debounced persistence with a per-note serial write queue and forced flush on note switch, mode switch, or page hide. Storage errors keep in-memory drafts intact and provide manual retry.
+- **Reliable Autosave**: Debounced persistence with a per-note serial write queue. Pending edits are flushed on note or mode switch, with a save attempt when the panel is hidden or closed. If storage errors occur while the panel is open, drafts remain available for manual retry.
 - **Global Real-Time Search**: Matches both titles and note bodies, showing the parent folder name and body excerpt for quick jump-to-edit.
 - **Trash and Safe Restore**: Deleted notes move to Trash via soft delete and can be restored (automatically falling back to root if the original folder was deleted), permanently deleted, or emptied.
 - **Local Backup and Export**: Export individual `.md` files from the side panel. The Options page provides full local JSON backup export, strict schema validation with summary preview before import, and explicit **Merge / Replace** confirmation modes.
